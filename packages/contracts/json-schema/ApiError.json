@@ -28,7 +28,8 @@
         "NOT_PAID",
         "DEVICE_REVOKED",
         "VERSION_CONFLICT",
-        "SHIFT_REQUIRED"
+        "SHIFT_REQUIRED",
+        "COUPON_INVALID"
       ]
     },
     "message": {

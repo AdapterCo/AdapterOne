@@ -43,7 +43,10 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     </div>
                   ))}
                 </td>
-                <td className="num">{money(o.totalMinor)}</td>
+                <td className="num">
+                  {money(o.totalMinor)}
+                  {o.discountMinor > 0 && <div className="muted" style={{ fontSize: 12 }}>cupom {o.couponCode}: −{money(o.discountMinor)}</div>}
+                </td>
                 <td>{when(o.createdAt)}</td>
               </tr>
             ))}

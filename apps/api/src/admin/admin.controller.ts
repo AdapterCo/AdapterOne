@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import {
-  BranchCreateRequest, CategoryUpsert, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
+  BranchCreateRequest, CategoryUpsert, CouponCreateRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
   PriceSetRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import type { FastifyRequest } from 'fastify';
@@ -9,6 +9,7 @@ import { AdminGuard } from '../auth/guards.js';
 import { Principal, Roles, type TenantAdmin } from '../auth/principal.js';
 import { CatalogService } from '../catalog/catalog.service.js';
 import { parse, uuidParam } from '../common/validation.js';
+import { CouponsService } from '../coupons/coupons.service.js';
 import { Db } from '../db/db.js';
 import { DevicesService } from '../devices/devices.service.js';
 import { ShiftService } from '../devices/shift.service.js';
@@ -31,7 +32,27 @@ export class AdminController {
     private readonly orders: OrdersService,
     private readonly payments: PaymentsService,
     private readonly audit: AuditService,
+    private readonly coupons: CouponsService,
   ) {}
+
+  // ---------- coupons (KEND-002, PRICE-005, PRICE-009) ----------
+  @Get('coupons') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  listCoupons(@Principal() p: TenantAdmin) { return this.coupons.list(p); }
+
+  @Post('coupons') @Roles('OWNER', 'MANAGER')
+  createCoupon(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.coupons.create(p, parse(CouponCreateRequest, b), String(r.id));
+  }
+
+  @Post('coupons/:id/disable') @HttpCode(200) @Roles('OWNER', 'MANAGER')
+  disableCoupon(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
+    return this.coupons.setActive(p, uuidParam(id), false, String(r.id));
+  }
+
+  @Post('coupons/:id/enable') @HttpCode(200) @Roles('OWNER', 'MANAGER')
+  enableCoupon(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
+    return this.coupons.setActive(p, uuidParam(id), true, String(r.id));
+  }
 
   @Get('branches') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
   branches(@Principal() p: TenantAdmin) { return this.catalog.listBranches(p); }

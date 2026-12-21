@@ -26,6 +26,10 @@
         ],
         "additionalProperties": false
       }
+    },
+    "couponCode": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9_-]{2,31}$"
     }
   },
   "required": [

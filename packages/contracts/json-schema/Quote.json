@@ -44,6 +44,44 @@
         ]
       }
     },
+    "subtotalMinor": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000000
+    },
+    "discountMinor": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000000
+    },
+    "coupon": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "discountMinor": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000000
+            }
+          },
+          "required": [
+            "code",
+            "description",
+            "discountMinor"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "totalMinor": {
       "type": "integer",
       "minimum": 0,
@@ -61,6 +99,9 @@
   },
   "required": [
     "items",
+    "subtotalMinor",
+    "discountMinor",
+    "coupon",
     "totalMinor",
     "currency",
     "catalogVersion"

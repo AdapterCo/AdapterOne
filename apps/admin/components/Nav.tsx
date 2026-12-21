@@ -7,6 +7,7 @@ const ITEMS = [
   ['/orders', 'Pedidos'],
   ['/incidents', 'Incidentes'],
   ['/catalog', 'Catálogo'],
+  ['/coupons', 'Cupons'],
   ['/devices', 'Dispositivos'],
   ['/shifts', 'Turnos'],
   ['/operators', 'Operadores'],

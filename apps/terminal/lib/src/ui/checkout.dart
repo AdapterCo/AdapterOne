@@ -74,7 +74,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _message = null;
     });
     try {
-      final o = await _api.post('/v1/orders', {'items': widget.cart.toRequestItems()}, _orderKey) as Map<String, dynamic>;
+      final o = await _api.post('/v1/orders', widget.cart.toRequest(), _orderKey) as Map<String, dynamic>;
       _set(() {
         _order = o;
         _step = _Step.choose;
@@ -91,6 +91,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         return;
       }
       if (e.code == 'ACTIVE_ORDER_EXISTS') return _resumeOpenOrder();
+      if (e.code == 'COUPON_INVALID') {
+        // The coupon stopped applying (limit reached, expired, cart changed). Nothing was created:
+        // drop it and go back to the cart so the customer decides with the real price.
+        widget.cart.removeCoupon('Cupom removido: ${describeCoupon(e)}');
+        if (mounted) Navigator.of(context).pop(false);
+        return;
+      }
       if (e.code == 'PRODUCT_UNAVAILABLE' || e.code == 'INSUFFICIENT_STOCK') {
         unawaited(widget.state.refreshCatalog().catchError((_) {}));
       }
@@ -295,6 +302,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Pedido nº ${_order!['serviceNumber']}', style: t.titleMedium?.copyWith(color: Brand.ink600)),
           const SizedBox(height: 4),
+          if (((_order!['discountMinor'] as int?) ?? 0) > 0) ...[
+            Text('Subtotal ${formatBrl(_order!['subtotalMinor'] as int)}', style: t.titleMedium),
+            Text('Cupom ${_order!['couponCode']}: −${formatBrl(_order!['discountMinor'] as int)}',
+                style: t.titleMedium?.copyWith(color: Brand.positiveInk)),
+            const SizedBox(height: 4),
+          ],
           Text('Total ${formatBrl(total ?? 0)}', style: t.displaySmall),
           const SizedBox(height: 4),
           const Text('Valor calculado pelo servidor.', style: TextStyle(color: Brand.ink600)),

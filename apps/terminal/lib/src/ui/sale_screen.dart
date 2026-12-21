@@ -78,6 +78,54 @@ class _SaleScreenState extends State<SaleScreen> {
     _add(v, c.productOf(v.id)?.name ?? v.name);
   }
 
+  /// Asks the server to price the cart with the code. Only a server quote fills in the discount.
+  Future<void> _couponDialog() async {
+    final c = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => _CouponDialog(api: s.api, items: cart.toRequestItems(), initialCode: cart.couponCode ?? ''),
+    );
+    if (!mounted) return;
+    setState(() {
+      if (c != null) cart.applyCouponQuote(c['code'] as String, c['discountMinor'] as int, (c['description'] as String?) ?? '');
+    });
+  }
+
+  int get _cartTotal => cart.estimatedTotalMinor - (cart.couponDiscountMinor ?? 0);
+
+  Widget _couponRow() {
+    if (cart.couponCode == null) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (cart.couponNotice != null) Text(cart.couponNotice!, style: const TextStyle(color: Brand.danger)),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: cart.isEmpty || s.offline ? null : _couponDialog,
+            icon: const Icon(Icons.local_offer_outlined),
+            label: const Text('Tenho um cupom'),
+          ),
+        ),
+      ]);
+    }
+    final d = cart.couponDiscountMinor;
+    return Row(children: [
+      const Icon(Icons.local_offer, size: 18, color: Brand.positiveInk),
+      const SizedBox(width: 6),
+      Expanded(
+        child: Text(
+          d == null ? 'Cupom ${cart.couponCode} · desconto calculado ao finalizar' : 'Cupom ${cart.couponCode}',
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Brand.positiveInk, fontWeight: FontWeight.w600),
+        ),
+      ),
+      if (d != null) Text('−${formatBrl(d)}', style: const TextStyle(color: Brand.positiveInk, fontWeight: FontWeight.w700)),
+      IconButton(
+        tooltip: 'Remover cupom',
+        onPressed: () => setState(() => cart.removeCoupon()),
+        icon: const Icon(Icons.close, size: 18),
+      ),
+    ]);
+  }
+
   Future<void> _checkout() async {
     if (pdv && s.shift == null) {
       setState(() => _toast = 'Abra o turno antes de iniciar uma venda.');
@@ -88,6 +136,11 @@ class _SaleScreenState extends State<SaleScreen> {
       MaterialPageRoute(builder: (_) => CheckoutScreen(state: s, cart: cart), fullscreenDialog: true),
     );
     if (!mounted) return;
+    final notice = cart.couponNotice;
+    if (paid != true && notice != null) {
+      // Visible in both layouts (the narrow one has no cart panel to show the notice in).
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notice), duration: const Duration(seconds: 6)));
+    }
     setState(() {
       if (paid == true) {
         cart.clear();
@@ -334,10 +387,11 @@ class _SaleScreenState extends State<SaleScreen> {
 
   Widget _cartFooter() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (_toast != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_toast!, style: const TextStyle(color: Brand.danger))),
+        _couponRow(),
         Row(children: [
           const Text('Total estimado', style: TextStyle(color: Brand.ink600)),
           const Spacer(),
-          Text(formatBrl(cart.estimatedTotalMinor), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+          Text(formatBrl(_cartTotal), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
         ]),
         const SizedBox(height: 12),
         FilledButton(
@@ -372,9 +426,14 @@ class _SaleScreenState extends State<SaleScreen> {
                       builder: (_) => StatefulBuilder(builder: (ctx, set) => Padding(padding: const EdgeInsets.all(16), child: _cartLines())),
                     ).then((_) => setState(() {})),
             icon: const Icon(Icons.shopping_bag_outlined),
-            label: Text('${cart.count} itens · ${formatBrl(cart.estimatedTotalMinor)}'),
+            label: Text('${cart.count} ${cart.count == 1 ? 'item' : 'itens'} · ${formatBrl(_cartTotal)}'),
           ),
           const Spacer(),
+          IconButton(
+            tooltip: cart.couponCode == null ? 'Tenho um cupom' : 'Cupom ${cart.couponCode}',
+            onPressed: cart.isEmpty || s.offline ? null : _couponDialog,
+            icon: Icon(cart.couponCode == null ? Icons.local_offer_outlined : Icons.local_offer, color: cart.couponCode == null ? null : Brand.positiveInk),
+          ),
           FilledButton(onPressed: cart.isEmpty || s.offline || (pdv && s.shift == null) ? null : _checkout, child: Text(pdv ? 'Cobrar' : 'Finalizar')),
         ]),
       );
@@ -414,5 +473,68 @@ class _AttractScreen extends StatelessWidget {
             ),
           ),
         ),
+      );
+}
+
+/// Owns its text controller, so it is disposed only after the dialog route is gone (not mid-animation).
+class _CouponDialog extends StatefulWidget {
+  const _CouponDialog({required this.api, required this.items, required this.initialCode});
+  final ApiClient api;
+  final List<Map<String, Object>> items;
+  final String initialCode;
+  @override
+  State<_CouponDialog> createState() => _CouponDialogState();
+}
+
+class _CouponDialogState extends State<_CouponDialog> {
+  late final _ctrl = TextEditingController(text: widget.initialCode);
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _apply() async {
+    if (_busy) return;
+    final code = _ctrl.text.trim().toUpperCase();
+    if (code.length < 3) return setState(() => _error = 'Digite o código do cupom.');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final q = await widget.api.post('/v1/orders/quote', {'items': widget.items, 'couponCode': code}) as Map<String, dynamic>;
+      if (mounted) Navigator.of(context).pop(q['coupon'] as Map<String, dynamic>);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = describeCoupon(e);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Cupom de desconto'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          TextField(
+            controller: _ctrl,
+            autofocus: true,
+            textCapitalization: TextCapitalization.characters,
+            textInputAction: TextInputAction.done,
+            maxLength: 32,
+            decoration: const InputDecoration(labelText: 'Código do cupom'),
+            onSubmitted: (_) => _apply(),
+          ),
+          if (_error != null) Text(_error!, style: const TextStyle(color: Brand.danger)),
+        ]),
+        actions: [
+          TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(), child: const Text('Cancelar')),
+          FilledButton(onPressed: _busy ? null : _apply, child: Text(_busy ? 'Verificando…' : 'Aplicar')),
+        ],
       );
 }

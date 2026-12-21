@@ -78,3 +78,35 @@ OPERATOR_DISABLED e SHIFT_CLOSED_BY_ADMIN; o desbloqueio restaurou o acesso.
 
 **Não validado:** estes fluxos no PDV físico (Windows/Android). SHIFT-002 e STAFF-003 continuam
 `PENDENTE_VALIDACAO_COMERCIAL` no BACKLOG até aceite.
+
+
+## Cupons — KEND-002, PRICE-005, PRICE-009/010 parciais (2026-12-21)
+
+**Implementado:** migration `0005_coupons.sql` (tabelas `coupons` e `coupon_redemptions` com RLS e FK
+composta; snapshot `subtotal_minor`/`discount_minor`/`coupon_code` no pedido com CHECK
+`total = subtotal − desconto` e desconto menor que o subtotal), cálculo e reserva de uso no servidor,
+telas de cupons no One Manager e entrada de cupom no terminal. Decisões na ADR 0008.
+
+**Testes automáticos:** fundação 11/11, contracts 6/6, payment-adapters 5/5, peripheral-adapters 4/4,
+simulador 3/3, API 47/47 (6 novos em `coupons.test.ts`: arredondamento e teto; cotação e pedido com
+snapshot e cobrança do total com desconto; recusa de desconto enviado pelo cliente; 7 motivos de recusa;
+3 totens concorrentes disputando cupom de 1 uso — exatamente 1 vence; cancelamento devolve o uso uma única
+vez; idempotência com e sem cupom; isolamento entre empresas). Terminal: `flutter analyze` sem problemas,
+`flutter test` 11/11. `next build` sem erros; OpenAPI regenerado (42 caminhos).
+
+**Banco de desenvolvimento:** a migration 0005 aplicou sobre pedidos existentes (subtotal = total).
+
+**E2E no moto g 20 (APK debug, simulação, API local via USB):** cupom BEMVINDO10 (10%, teto R$ 15,00,
+100 usos) criado pelo One Manager. Código inexistente mostrou "Cupom não encontrado."; código em minúsculas
+foi aceito; carrinho de R$ 61,70 virou R$ 55,53 (−R$ 6,17); pedido nº 9 mostrou subtotal, desconto e total
+do servidor; Pix simulado aprovado; o painel exibiu o desconto no pedido e 1/100 usos (cotações não
+consomem uso). Com o cupom aplicado no carrinho, ele foi desativado no painel: ao finalizar, nenhum pedido
+foi criado, o cupom saiu do carrinho e o aviso apareceu na tela.
+
+**Defeito encontrado no aparelho e corrigido:** confirmar o cupom com Enter derrubava a tela
+(`_dependents.isEmpty`). O controlador do campo era descartado durante a animação de saída do diálogo;
+o diálogo passou a ser um widget próprio que descarta o controlador no próprio `dispose`. Também foi
+corrigido "1 itens" no carrinho compacto.
+
+**Não validado:** cupom no caixa (PDV) em aparelho; app Windows com cupom; tratamento fiscal do desconto
+(F7). KEND-002 e PRICE-005 continuam `PENDENTE_VALIDACAO_COMERCIAL` no BACKLOG até aceite.

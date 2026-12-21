@@ -13,6 +13,18 @@ export function parseMoney(input: string): number | null {
   return Number(int) * 100 + Number(frac.padEnd(2, '0'));
 }
 
+/** Parses "10" / "12,5" / "7.25" (percent) into integer basis points (1000 = 10%) without floating point. */
+export function parsePercentBp(input: string): number | null {
+  const s = input.trim().replace(/\s|%/g, '');
+  if (!/^\d{1,3}([.,]\d{1,2})?$/.test(s)) return null;
+  const [int = '0', frac = ''] = s.split(/[.,]/);
+  const bp = Number(int) * 100 + Number(frac.padEnd(2, '0'));
+  return bp >= 1 && bp <= 10_000 ? bp : null;
+}
+
+/** "10,5%" from basis points. */
+export const percent = (bp: number) => `${(bp / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
+
 export const ORDER_STATUS: Record<string, [string, string]> = {
   AWAITING_PAYMENT: ['Aguardando pagamento', 'info'],
   PAYMENT_PENDING: ['Pagamento em andamento', 'warn'],

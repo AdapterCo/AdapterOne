@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import type { ActionResult } from '@/components/ActionForm';
 import { api, describe } from '@/lib/api';
-import { parseMoney } from '@/lib/format';
+import { parseMoney, parsePercentBp } from '@/lib/format';
 
 /**
  * Panel mutations. The panel only forwards intent; tenant, role and object ownership are
@@ -92,6 +92,48 @@ export async function createOperator(_: ActionResult | null, d: FormData) {
   return run('/devices', async () => {
     await api('POST', '/v1/admin/operators', { name: s(d, 'name'), branchId: s(d, 'branchId') || null, accessCode: s(d, 'accessCode') });
     return 'Operador criado. Entregue o código de acesso pessoalmente.';
+  });
+}
+
+/** "2026-12-24T18:00" typed in the form is Brasília time (UTC−03:00, no DST since 2019). */
+const brasilia = (v: string) => (v ? new Date(`${v}:00-03:00`).toISOString().replace(/\.\d{3}Z$/, 'Z') : null);
+
+export async function createCoupon(_: ActionResult | null, d: FormData) {
+  return run('/coupons', async () => {
+    const kind = s(d, 'kind') === 'FIXED' ? 'FIXED' : 'PERCENT';
+    const body: Record<string, unknown> = {
+      code: s(d, 'code'), description: s(d, 'description'), kind,
+      minSubtotalMinor: s(d, 'minSubtotal') ? parseMoney(s(d, 'minSubtotal')) : 0,
+      channels: d.getAll('channels').map(String),
+      branchId: s(d, 'branchId') || null,
+      startsAt: brasilia(s(d, 'startsAt')), endsAt: brasilia(s(d, 'endsAt')),
+      maxUses: s(d, 'maxUses') ? Number(s(d, 'maxUses')) : null,
+    };
+    if (body.minSubtotalMinor === null) return { ok: false, message: 'Pedido mínimo inválido. Use o formato 30,00.' };
+    if (kind === 'PERCENT') {
+      const bp = parsePercentBp(s(d, 'value'));
+      if (bp === null) return { ok: false, message: 'Percentual inválido. Use, por exemplo, 10 ou 12,5.' };
+      body.percentBp = bp;
+      if (s(d, 'maxDiscount')) {
+        const cap = parseMoney(s(d, 'maxDiscount'));
+        if (cap === null || cap <= 0) return { ok: false, message: 'Desconto máximo inválido. Use o formato 15,00.' };
+        body.maxDiscountMinor = cap;
+      }
+    } else {
+      const m = parseMoney(s(d, 'value'));
+      if (m === null || m <= 0) return { ok: false, message: 'Valor inválido. Use o formato 5,00.' };
+      body.amountMinor = m;
+    }
+    await api('POST', '/v1/admin/coupons', body);
+    return `Cupom ${String(body.code).toUpperCase()} criado.`;
+  });
+}
+
+export async function setCouponActive(_: ActionResult | null, d: FormData) {
+  return run('/coupons', async () => {
+    const on = s(d, 'active') === 'true';
+    await api('POST', `/v1/admin/coupons/${encodeURIComponent(s(d, 'id'))}/${on ? 'enable' : 'disable'}`);
+    return on ? 'Cupom reativado.' : 'Cupom desativado. Pedidos já criados mantêm o desconto.';
   });
 }
 

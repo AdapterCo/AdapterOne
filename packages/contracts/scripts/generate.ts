@@ -24,6 +24,7 @@ const schemas: Record<string, z.ZodType> = {
   SignedCatalog: C.SignedCatalog, QuoteRequest: C.QuoteRequest, Quote: C.Quote, OrderCreateRequest: C.OrderCreateRequest,
   Order: C.Order, Payment: C.Payment, PaymentIntentRequest: C.PaymentIntentRequest, AuditEvent: C.AuditEvent,
   Shift: C.Shift, Operator: C.Operator, ShiftSummary: C.ShiftSummary,
+  Coupon: C.Coupon, CouponCreateRequest: C.CouponCreateRequest, AppliedCoupon: C.AppliedCoupon,
 };
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -60,6 +61,9 @@ const paths = {
   '/v1/admin/devices/enrollment-codes': { post: op({ summary: 'Create one-time enrollment code (OWNER/MANAGER)', security: 'admin', body: 'EnrollmentCodeCreateRequest', ok: 'EnrollmentCodeResponse', status: '201' }) },
   '/v1/admin/devices/{id}/revoke': { post: op({ summary: 'Revoke device credentials immediately', security: 'admin', ok: 'Device', params: [idParam()] }) },
   '/v1/admin/operators': { get: op({ summary: 'List PDV operators (never returns access codes)', security: 'admin', ok: 'Operator' }), post: op({ summary: 'Create PDV operator', security: 'admin', body: 'OperatorCreateRequest', ok: null, status: '201' }) },
+  '/v1/admin/coupons': { get: op({ summary: 'List coupons', security: 'admin', ok: 'Coupon' }), post: op({ summary: 'Create coupon (OWNER/MANAGER); discount is always computed by the API', security: 'admin', body: 'CouponCreateRequest', ok: 'Coupon', status: '201' }) },
+  '/v1/admin/coupons/{id}/disable': { post: op({ summary: 'Disable coupon: no new uses; existing orders keep their snapshot', security: 'admin', ok: 'Coupon', params: [idParam()] }) },
+  '/v1/admin/coupons/{id}/enable': { post: op({ summary: 'Enable coupon', security: 'admin', ok: 'Coupon', params: [idParam()] }) },
   '/v1/admin/operators/{id}/disable': { post: op({ summary: 'Block operator and revoke live sessions (OWNER/MANAGER)', security: 'admin', ok: null, params: [idParam()] }) },
   '/v1/admin/operators/{id}/enable': { post: op({ summary: 'Unblock operator (OWNER/MANAGER)', security: 'admin', ok: null, params: [idParam()] }) },
   '/v1/admin/shifts/{id}/summary': { get: op({ summary: 'Shift sales summary: confirmed totals per method, uncertain orders separate', security: 'admin', ok: 'ShiftSummary', params: [idParam()] }) },

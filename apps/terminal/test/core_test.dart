@@ -116,6 +116,29 @@ void main() {
     expect(cart.isEmpty, isTrue);
   });
 
+  test('cart sends only the coupon code; a cart change drops the server discount preview', () {
+    final v = Catalog.fromPayload(_payload()).products.single.variants.single;
+    final cart = Cart()..add(v, 'Burger');
+    expect(cart.toRequest(), {
+      'items': [
+        {'variantId': 'v1', 'quantity': 1},
+      ],
+    });
+    cart.applyCouponQuote('DESC10', 229, '10%');
+    expect(cart.toRequest()['couponCode'], 'DESC10');
+    expect(cart.toRequest().containsKey('discountMinor'), isFalse);
+    expect(cart.couponDiscountMinor, 229);
+    cart.add(v, 'Burger');
+    expect(cart.couponDiscountMinor, isNull, reason: 'discount must be recomputed by the server for the new cart');
+    expect(cart.couponCode, 'DESC10');
+    cart.removeCoupon('Cupom removido: expirou.');
+    expect(cart.toRequest().containsKey('couponCode'), isFalse);
+    expect(cart.couponNotice, 'Cupom removido: expirou.');
+    cart.applyCouponQuote('DESC10', 458, '10%');
+    cart.clear();
+    expect([cart.couponCode, cart.couponDiscountMinor, cart.couponNotice], [null, null, null]);
+  });
+
   group('api client', () {
     test('renews the device token once on 401 and replays the request with the same idempotency key', () async {
       final seen = <String>[];

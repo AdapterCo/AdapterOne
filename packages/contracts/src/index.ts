@@ -24,6 +24,8 @@ export const IdempotencyKey = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/);
 export const Currency = z.literal('BRL');
 
 export const DeviceMode = z.enum(['KIOSK', 'PDV']);
+/** Coupon code as typed by the customer; normalized to upper case. The discount is always computed by the API. */
+export const CouponCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{2,31}$/);
 export const DevicePlatform = z.enum(['WINDOWS', 'ANDROID']);
 export const DeviceStatus = z.enum(['ACTIVE', 'REVOKED']);
 export const MembershipRole = z.enum(['OWNER', 'MANAGER', 'SUPERVISOR']);
@@ -48,7 +50,7 @@ export const ErrorCode = z.enum([
   'PAYMENT_BLOCKED', 'PAYMENT_METHOD_UNAVAILABLE', 'CANNOT_CANCEL', 'MFA_REQUIRED',
   'INVALID_MFA_CODE', 'TOO_MANY_ATTEMPTS', 'RATE_LIMITED', 'PAYLOAD_TOO_LARGE',
   'UNSUPPORTED_MEDIA_TYPE', 'INTERNAL_ERROR', 'OPERATOR_REQUIRED', 'NOT_PAID', 'DEVICE_REVOKED',
-    'VERSION_CONFLICT', 'SHIFT_REQUIRED',
+    'VERSION_CONFLICT', 'SHIFT_REQUIRED', 'COUPON_INVALID',
 ]);
 export const ApiError = z.object({
   error: ErrorCode,
@@ -157,6 +159,35 @@ export const OperatorCreateRequest = z.strictObject({
 export const OperatorSignInRequest = z.strictObject({ accessCode: z.string().regex(/^\d{6,12}$/) });
 export const OperatorSession = z.object({ operatorToken: z.string(), operatorName: z.string(), expiresAt: IsoDateTime });
 export const Shift = z.object({ id: Uuid, branchId: Uuid, deviceId: Uuid, operatorId: Uuid, status: z.enum(['OPEN', 'CLOSED']), openedAt: IsoDateTime, closedAt: IsoDateTime.nullable() });
+// ---------- coupons (KEND-002, PRICE-005, PRICE-009) ----------
+export const CouponCreateRequest = z.strictObject({
+  code: CouponCode,
+  description: z.string().trim().max(120).default(''),
+  kind: z.enum(['PERCENT', 'FIXED']),
+  /** PERCENT only: basis points, 1000 = 10%. */
+  percentBp: z.int().min(1).max(10_000).optional(),
+  /** FIXED only: centavos. */
+  amountMinor: PositiveMoneyMinor.optional(),
+  /** PERCENT only: cap in centavos. */
+  maxDiscountMinor: PositiveMoneyMinor.optional(),
+  minSubtotalMinor: MoneyMinor.default(0),
+  channels: z.array(DeviceMode).min(1).max(2),
+  branchId: Uuid.nullable().default(null),
+  startsAt: IsoDateTime.nullable().default(null),
+  endsAt: IsoDateTime.nullable().default(null),
+  maxUses: z.int().min(1).max(1_000_000).nullable().default(null),
+}).superRefine((c, ctx) => {
+  if (c.kind === 'PERCENT' && (c.percentBp === undefined || c.amountMinor !== undefined)) ctx.addIssue({ code: 'custom', path: ['percentBp'], message: 'PERCENT requires percentBp only' });
+  if (c.kind === 'FIXED' && (c.amountMinor === undefined || c.percentBp !== undefined || c.maxDiscountMinor !== undefined)) ctx.addIssue({ code: 'custom', path: ['amountMinor'], message: 'FIXED requires amountMinor only' });
+  if (c.startsAt && c.endsAt && c.startsAt >= c.endsAt) ctx.addIssue({ code: 'custom', path: ['endsAt'], message: 'endsAt must be after startsAt' });
+});
+export const Coupon = z.object({
+  id: Uuid, code: z.string(), description: z.string(), kind: z.enum(['PERCENT', 'FIXED']),
+  percentBp: z.int().nullable(), amountMinor: z.int().nullable(), maxDiscountMinor: z.int().nullable(), minSubtotalMinor: MoneyMinor,
+  channels: z.array(DeviceMode), branchId: Uuid.nullable(), startsAt: IsoDateTime.nullable(), endsAt: IsoDateTime.nullable(),
+  maxUses: z.int().nullable(), usesCount: z.int(), active: z.boolean(), createdAt: IsoDateTime,
+});
+
 /** STAFF-003 listing. The access code is never part of any response. */
 export const Operator = z.object({
   id: Uuid, name: z.string(), branchId: Uuid.nullable(), branchName: z.string().nullable(),
@@ -236,14 +267,17 @@ export const SignedCatalog = z.object({
 export const OrderLineRequest = z.strictObject({ variantId: Uuid, quantity: Quantity });
 export const QuoteRequest = z.strictObject({
   items: z.array(OrderLineRequest).min(1).max(50),
+  couponCode: CouponCode.optional(),
 });
 export const OrderCreateRequest = QuoteRequest;
 export const OrderItem = z.object({
   variantId: Uuid, sku: z.string(), name: z.string(), quantity: Quantity,
   unitPriceMinor: PositiveMoneyMinor, subtotalMinor: MoneyMinor,
 });
+export const AppliedCoupon = z.object({ code: z.string(), description: z.string(), discountMinor: PositiveMoneyMinor });
 export const Quote = z.object({
-  items: z.array(OrderItem), totalMinor: MoneyMinor, currency: Currency, catalogVersion: z.int(),
+  items: z.array(OrderItem), subtotalMinor: MoneyMinor, discountMinor: MoneyMinor, coupon: AppliedCoupon.nullable(),
+  totalMinor: MoneyMinor, currency: Currency, catalogVersion: z.int(),
 });
 export const Payment = z.object({
   id: Uuid, orderId: Uuid, method: PaymentMethod, status: PaymentStatus,
@@ -252,7 +286,8 @@ export const Payment = z.object({
 });
 export const Order = z.object({
   id: Uuid, branchId: Uuid, deviceId: Uuid, channel: DeviceMode, status: OrderStatus,
-  serviceNumber: z.int(), businessDate: z.string(), totalMinor: MoneyMinor, currency: Currency,
+  serviceNumber: z.int(), businessDate: z.string(), subtotalMinor: MoneyMinor, discountMinor: MoneyMinor,
+  couponCode: z.string().nullable(), totalMinor: MoneyMinor, currency: Currency,
   items: z.array(OrderItem), payments: z.array(Payment), acknowledged: z.boolean(),
   createdAt: IsoDateTime, updatedAt: IsoDateTime,
 });
@@ -297,6 +332,7 @@ export type StockAdjustRequest = z.infer<typeof StockAdjustRequest>;
 export type CatalogPayload = z.infer<typeof CatalogPayload>;
 export type SignedCatalog = z.infer<typeof SignedCatalog>;
 export type QuoteRequest = z.infer<typeof QuoteRequest>;
+export type CouponCreateRequest = z.infer<typeof CouponCreateRequest>;
 export type Quote = z.infer<typeof Quote>;
 export type OrderItem = z.infer<typeof OrderItem>;
 export type Order = z.infer<typeof Order>;

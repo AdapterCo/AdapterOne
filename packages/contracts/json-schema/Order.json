@@ -46,6 +46,22 @@
     "businessDate": {
       "type": "string"
     },
+    "subtotalMinor": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000000
+    },
+    "discountMinor": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000000
+    },
+    "couponCode": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "totalMinor": {
       "type": "integer",
       "minimum": 0,
@@ -206,6 +222,9 @@
     "status",
     "serviceNumber",
     "businessDate",
+    "subtotalMinor",
+    "discountMinor",
+    "couponCode",
     "totalMinor",
     "currency",
     "items",

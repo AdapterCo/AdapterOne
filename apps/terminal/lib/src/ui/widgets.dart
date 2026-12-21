@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/api.dart';
+
 import '../theme.dart';
 
 /// Adapter One mark: accent tile with the product's a. signature.
@@ -117,9 +119,28 @@ String describeError(Object e) {
     'INSUFFICIENT_STOCK': 'Estoque insuficiente para um dos itens.',
     'PAYMENT_METHOD_UNAVAILABLE': 'Forma de pagamento indisponível neste equipamento.',
     'FORBIDDEN': 'Operação não permitida neste equipamento.',
+    'COUPON_INVALID': 'Cupom não aplicável.',
   };
   for (final entry in map.entries) {
     if (code.contains(entry.key)) return entry.value;
   }
   return 'Não foi possível concluir. Tente novamente.';
+}
+
+/// Customer-facing text for COUPON_INVALID. The API puts the reason code in `message`.
+String describeCoupon(ApiException e) {
+  const reasons = {
+    'NOT_FOUND': 'Cupom não encontrado.',
+    'NOT_STARTED': 'Este cupom ainda não está valendo.',
+    'EXPIRED': 'Este cupom expirou.',
+    'CHANNEL': 'Este cupom não vale neste tipo de atendimento.',
+    'BRANCH': 'Este cupom não vale nesta loja.',
+    'MIN_SUBTOTAL': 'O pedido ainda não atingiu o valor mínimo do cupom.',
+    'EXHAUSTED': 'Este cupom já atingiu o limite de usos.',
+    'ZERO_TOTAL': 'O cupom não pode cobrir o valor total do pedido.',
+    'NO_DISCOUNT': 'O cupom não gera desconto para este pedido.',
+  };
+  if (e.code == 'COUPON_INVALID') return reasons[e.message] ?? 'Cupom não aplicável.';
+  if (e.code == 'VALIDATION_FAILED') return 'Código de cupom inválido.';
+  return describeError(e);
 }

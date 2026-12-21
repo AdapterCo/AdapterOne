@@ -5,6 +5,7 @@ import type { DevicePrincipal, TenantAdmin } from '../auth/principal.js';
 import { sha256 } from '../common/crypto.js';
 import { AppError, notFound } from '../common/errors.js';
 import { Db, isUniqueViolation, type Client } from '../db/db.js';
+import { CouponsService, type CouponDiscount } from '../coupons/coupons.service.js';
 import { DevicesService } from '../devices/devices.service.js';
 
 export const OPEN_ORDER_SQL = `(status IN ('AWAITING_PAYMENT','PAYMENT_PENDING','PAYMENT_UNKNOWN') OR (status = 'PAID' AND acknowledged_at IS NULL))`;
@@ -22,7 +23,20 @@ export const paymentView = (x: Record<string, any>) => ({
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly db: Db, private readonly audit: AuditService, private readonly devices: DevicesService) {}
+  constructor(
+    private readonly db: Db, private readonly audit: AuditService, private readonly devices: DevicesService,
+    private readonly coupons: CouponsService,
+  ) {}
+
+  /** Subtotal from the price list, minus the coupon discount computed here (never by the client). */
+  private withCoupon(q: Awaited<ReturnType<OrdersService['price']>>, d: CouponDiscount | null) {
+    const discountMinor = d?.discountMinor ?? 0;
+    return {
+      items: q.items, subtotalMinor: q.totalMinor, discountMinor,
+      coupon: d ? { code: d.code, description: d.description, discountMinor } : null,
+      totalMinor: q.totalMinor - discountMinor, currency: q.currency, catalogVersion: q.catalogVersion,
+    };
+  }
 
   /** Merge duplicate lines and sort by variant id (deterministic fingerprint and lock order). */
   private normalize(req: QuoteRequest) {
@@ -60,7 +74,9 @@ export class OrdersService {
       const operatorId = await this.devices.resolveOperator(c, p, operatorToken);
       await this.requireOpenShift(c, p, operatorId);
       const lines = this.normalize(req);
-      const q = await this.price(c, p.branchId, lines);
+      const priced = await this.price(c, p.branchId, lines);
+      const coupon = req.couponCode ? await this.coupons.evaluate(c, p, req.couponCode, priced.totalMinor, false) : null;
+      const q = this.withCoupon(priced, coupon);
       const avail = (await c.query(
         'SELECT variant_id, on_hand - reserved AS available FROM stock_positions WHERE branch_id = $1 AND variant_id = ANY($2::uuid[])',
         [p.branchId, lines.map(l => l.variantId)])).rows;
@@ -74,7 +90,8 @@ export class OrdersService {
 
   async create(p: DevicePrincipal, req: QuoteRequest, key: string, operatorToken: unknown, cid: string) {
     const lines = this.normalize(req);
-    const fingerprint = sha256(JSON.stringify(lines));
+    // Orders without a coupon keep the original fingerprint format, so earlier idempotency keys still replay.
+    const fingerprint = sha256(JSON.stringify(req.couponCode ? { lines, couponCode: req.couponCode } : lines));
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         return await this.db.tx({ tenantId: p.tenantId }, async c => {
@@ -92,7 +109,10 @@ export class OrdersService {
           await c.query(
             'SELECT 1 FROM stock_positions WHERE branch_id = $1 AND variant_id = ANY($2::uuid[]) ORDER BY variant_id FOR UPDATE',
             [p.branchId, lines.map(l => l.variantId)]);
-          const q = await this.price(c, p.branchId, lines);
+          const priced = await this.price(c, p.branchId, lines);
+          // Coupon row is locked after the stock rows (same order as cancellation) so the use limit holds under concurrency.
+          const coupon = req.couponCode ? await this.coupons.evaluate(c, p, req.couponCode, priced.totalMinor, true) : null;
+          const q = this.withCoupon(priced, coupon);
           for (const l of q.items) {
             const r = await c.query(
               `UPDATE stock_positions SET reserved = reserved + $3, updated_at = now()
@@ -107,9 +127,11 @@ export class OrdersService {
              RETURNING last_number`, [p.tenantId, p.branchId, day])).rows[0].last_number as number;
           const o = (await c.query(
             `INSERT INTO orders(tenant_id, branch_id, device_id, channel, operator_id, status, total_minor, idempotency_key,
-               request_fingerprint, service_number, business_date, catalog_version, shift_id)
-             VALUES ($1,$2,$3,$4,$5,'AWAITING_PAYMENT',$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-            [p.tenantId, p.branchId, p.deviceId, p.mode, operatorId, q.totalMinor, key, fingerprint, num, day, q.catalogVersion, shiftId])).rows[0];
+               request_fingerprint, service_number, business_date, catalog_version, shift_id, subtotal_minor, discount_minor, coupon_code)
+             VALUES ($1,$2,$3,$4,$5,'AWAITING_PAYMENT',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+            [p.tenantId, p.branchId, p.deviceId, p.mode, operatorId, q.totalMinor, key, fingerprint, num, day, q.catalogVersion, shiftId,
+              q.subtotalMinor, q.discountMinor, coupon?.code ?? null])).rows[0];
+          if (coupon) await this.coupons.reserve(c, p.tenantId, coupon, o.id);
           let lineNo = 0;
           for (const l of q.items) {
             await c.query(
@@ -122,7 +144,7 @@ export class OrdersService {
           }
           await c.query(`INSERT INTO outbox(tenant_id, aggregate_type, aggregate_id, event_type, payload) VALUES ($1,'order',$2,'ORDER_CREATED',$3)`,
             [p.tenantId, o.id, { orderId: o.id, totalMinor: q.totalMinor }]);
-          await this.audit.record(c, p.tenantId, this.actor(p, operatorId), 'ORDER_CREATED', 'order', o.id, cid, { amountMinor: q.totalMinor, serviceNumber: num });
+          await this.audit.record(c, p.tenantId, this.actor(p, operatorId), 'ORDER_CREATED', 'order', o.id, cid, { amountMinor: q.totalMinor, subtotalMinor: q.subtotalMinor, discountMinor: q.discountMinor, couponCode: coupon?.code ?? null, serviceNumber: num });
           return this.view(c, o);
         });
       } catch (e) {
@@ -155,7 +177,8 @@ export class OrdersService {
     const payments = (await c.query('SELECT * FROM payments WHERE order_id = $1 ORDER BY created_at', [o.id])).rows;
     return {
       id: o.id, branchId: o.branch_id, deviceId: o.device_id, channel: o.channel, status: o.status,
-      serviceNumber: o.service_number, businessDate: o.business_date, totalMinor: o.total_minor, currency: 'BRL',
+      serviceNumber: o.service_number, businessDate: o.business_date, subtotalMinor: o.subtotal_minor, discountMinor: o.discount_minor,
+      couponCode: o.coupon_code, totalMinor: o.total_minor, currency: 'BRL',
       items: items.map(i => ({ variantId: i.variant_id, sku: i.sku, name: i.name, quantity: i.quantity, unitPriceMinor: i.unit_price_minor, subtotalMinor: i.subtotal_minor })),
       payments: payments.map(paymentView), acknowledged: !!o.acknowledged_at,
       createdAt: (o.created_at as Date).toISOString(), updatedAt: (o.updated_at as Date).toISOString(),
@@ -219,6 +242,7 @@ export class OrdersService {
       `SELECT 1 FROM payments WHERE order_id = $1 AND status IN ('CREATED','PENDING','AUTHORIZED','CONFIRMATION_PENDING','UNKNOWN','REVERSAL_PENDING','CONFIRMED')`, [o.id]);
     if (blocking.rowCount) throw new AppError('CANNOT_CANCEL', 409);
     await this.releaseReservation(c, o, actor);
+    await this.coupons.release(c, o.id);
     const u = (await c.query(`UPDATE orders SET status = 'CANCELLED', updated_at = now(), version = version + 1 WHERE id = $1 RETURNING *`, [o.id])).rows[0];
     await this.audit.record(c, o.tenant_id, actor, 'ORDER_CANCELLED', 'order', o.id, cid, { reason });
     return u;
