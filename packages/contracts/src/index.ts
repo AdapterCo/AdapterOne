@@ -214,20 +214,51 @@ export const VariantUpsert = z.strictObject({
   name: z.string().trim().min(1).max(80),
   active: z.boolean().default(true),
 });
+/** KSEL-008: declared allergens. Closed list; the establishment declares, the system never infers. */
+export const Allergen = z.enum([
+  'GLUTEN', 'LACTOSE', 'WHEAT', 'RYE', 'BARLEY', 'OATS', 'CRUSTACEANS', 'EGGS', 'FISH', 'PEANUTS', 'SOY', 'MILK',
+  'ALMONDS', 'HAZELNUTS', 'CASHEWS', 'BRAZIL_NUTS', 'MACADAMIAS', 'WALNUTS', 'PECANS', 'PISTACHIOS', 'PINE_NUTS',
+  'CHESTNUTS', 'NATURAL_LATEX',
+]);
+const AllergenList = z.array(Allergen).max(23).transform(a => [...new Set(a)].sort());
+const Decigrams = z.int().min(0).max(99999).nullable().optional();
+/**
+ * KSEL-007: nutrition per declared portion, as registered. Grams in decigrams (12.5 g = 125), sodium in mg,
+ * energy in kcal. Absent/null nutrient = not informed (never shown as zero).
+ */
+export const Nutrition = z.strictObject({
+  portion: z.string().trim().min(1).max(60),
+  energyKcal: z.int().min(0).max(9999).nullable().optional(),
+  carbohydratesDg: Decigrams, totalSugarsDg: Decigrams, addedSugarsDg: Decigrams, proteinsDg: Decigrams,
+  totalFatDg: Decigrams, saturatedFatDg: Decigrams, transFatDg: Decigrams, fiberDg: Decigrams,
+  sodiumMg: z.int().min(0).max(99999).nullable().optional(),
+}).refine(n => Object.entries(n).some(([k, v]) => k !== 'portion' && v != null), 'Inform at least one nutrient');
+const productInfoRefine = (b: { allergens?: string[]; mayContain?: string[] }, ctx: z.RefinementCtx) => {
+  const both = (b.allergens ?? []).filter(a => (b.mayContain ?? []).includes(a));
+  if (both.length) ctx.addIssue({ code: 'custom', path: ['mayContain'], message: `Declared as both "contains" and "may contain": ${both.join(', ')}` });
+};
 export const ProductCreateRequest = z.strictObject({
   categoryId: Uuid,
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().max(400).default(''),
   active: z.boolean().default(true),
   variants: z.array(VariantUpsert).min(1).max(30),
-});
+  allergens: AllergenList.default([]),
+  mayContain: AllergenList.default([]),
+  nutrition: Nutrition.nullable().default(null),
+}).superRefine(productInfoRefine);
 export const ProductUpdateRequest = z.strictObject({
   expectedVersion: z.int().min(1),
   categoryId: Uuid.optional(),
   name: z.string().trim().min(2).max(80).optional(),
   description: z.string().trim().max(400).optional(),
   active: z.boolean().optional(),
-});
+  /** Replace the whole list when present. Both lists are validated together, so send both when changing either. */
+  allergens: AllergenList.optional(),
+  mayContain: AllergenList.optional(),
+  /** null clears the nutrition table; absent keeps it. */
+  nutrition: Nutrition.nullable().optional(),
+}).superRefine(productInfoRefine);
 export const PriceSetRequest = z.strictObject({
   branchId: Uuid,
   variantId: Uuid,
@@ -246,6 +277,7 @@ export const CatalogVariant = z.object({
 });
 export const CatalogProduct = z.object({
   id: Uuid, categoryId: Uuid, name: z.string(), description: z.string(),
+  allergens: z.array(Allergen), mayContain: z.array(Allergen), nutrition: Nutrition.nullable(),
   variants: z.array(CatalogVariant),
 });
 export const CatalogPayload = z.object({
@@ -335,6 +367,7 @@ export type OperatorSession = z.infer<typeof OperatorSession>;
 export type CategoryUpsert = z.infer<typeof CategoryUpsert>;
 export type ProductCreateRequest = z.infer<typeof ProductCreateRequest>;
 export type ProductUpdateRequest = z.infer<typeof ProductUpdateRequest>;
+export type Nutrition = z.infer<typeof Nutrition>;
 export type PriceSetRequest = z.infer<typeof PriceSetRequest>;
 export type StockAdjustRequest = z.infer<typeof StockAdjustRequest>;
 export type CatalogPayload = z.infer<typeof CatalogPayload>;

@@ -132,3 +132,27 @@ a observação da linha e a do pedido.
 
 **Não validado:** app Windows e caixa (PDV) com esses campos; exibição na cozinha e no comprovante (dependem de
 KDS e impressora, F5/periféricos). KEND-004 e KSEL-005 continuam `PENDENTE_VALIDACAO_COMERCIAL` no BACKLOG.
+
+## Alergênicos e informação nutricional — KSEL-007, KSEL-008 (2026-12-21)
+
+**Implementado:** migration `0007_product_info.sql` (`products.allergens` e `may_contain` em lista fechada, sem o
+mesmo alergênico nos dois níveis; nutrientes inteiros por porção, gramas em decigramas, com CHECK de porção ⇔ ao
+menos um nutriente). Página do produto no One Manager para declarar; campos no catálogo assinado; selo e detalhe no
+terminal. Decisões na ADR 0009. Nenhum dado é inferido: o que não foi declarado aparece como não declarado.
+
+**Testes automáticos:** fundação 11/11, contracts 6/6, payment-adapters 5/5, peripheral-adapters 4/4, simulador 3/3,
+API 55/55 (4 novos em `product-info.test.ts`: produto sem declaração; declaração, deduplicação, catálogo assinado com
+nova versão, renomear sem perder dados e limpar; 7 recusas de entrada inválida e sobreposição barrada pelo banco
+quando só uma lista é enviada; criação com declaração e isolamento entre empresas). Terminal: `flutter analyze` sem
+problemas, `flutter test` 13/13 (catálogo antigo sem os campos, formatação de decigramas, código desconhecido
+exibido). Typecheck e `next build` sem erros. Migration 0007 aplicada ao banco de desenvolvimento.
+
+**E2E (One Manager + moto g 20, simulação):** declarado no Chicken Crispy: contém glúten, leite e trigo; pode conter
+ovos; porção "1 unidade (210 g)" com 540 kcal, 48 g de carboidratos, 28,5 g de proteínas, 24,3 g de gorduras totais e
+980 mg de sódio. Ao recarregar, o painel mostrou os mesmos valores; "3,25" g foi recusado com mensagem. No celular, só
+o Chicken Crispy exibiu o selo "Alergênicos"; o detalhe mostrou as duas listas e a tabela só com os nutrientes
+declarados; "Adicionar" no detalhe incluiu o item no carrinho. O Classic Burger, sem declaração, mostrou "não declarou
+alergênicos" e "não cadastrada".
+
+**Não validado:** app Windows; revisão por especialista em rotulagem/informação ao consumidor; variações com
+composição diferente (declaração é por produto). KSEL-007 e KSEL-008 continuam `PENDENTE_VALIDACAO_COMERCIAL`.

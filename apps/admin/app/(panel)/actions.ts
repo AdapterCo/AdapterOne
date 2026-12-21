@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import type { ActionResult } from '@/components/ActionForm';
 import { api, describe } from '@/lib/api';
-import { parseMoney, parsePercentBp } from '@/lib/format';
+import { ALLERGENS, NUTRIENTS, parseMoney, parseNutrient, parsePercentBp } from '@/lib/format';
 
 /**
  * Panel mutations. The panel only forwards intent; tenant, role and object ownership are
@@ -44,6 +44,31 @@ export async function createProduct(_: ActionResult | null, d: FormData) {
       variants: [{ sku: s(d, 'sku').toUpperCase(), barcode: barcode || null, name: s(d, 'name') }],
     });
     return 'Produto criado. Defina preço e estoque por loja.';
+  });
+}
+
+/** KSEL-007/008: replaces the declared allergens and nutrition table of one product. */
+export async function updateProductInfo(_: ActionResult | null, d: FormData) {
+  const id = s(d, 'id');
+  const allergens = ALLERGENS.filter(([code]) => s(d, `al_${code}`) === 'CONTAINS').map(([code]) => code);
+  const mayContain = ALLERGENS.filter(([code]) => s(d, `al_${code}`) === 'MAY_CONTAIN').map(([code]) => code);
+  const portion = s(d, 'portion');
+  const values: Record<string, number> = {};
+  for (const [key, label, unit] of NUTRIENTS) {
+    const raw = s(d, key);
+    if (!raw) continue;
+    const v = parseNutrient(raw, unit);
+    if (v === null) return { ok: false, message: `${label}: valor inválido (use ${unit === 'g' ? 'gramas com até 1 casa decimal, ex.: 12,5' : 'número inteiro'}).` };
+    values[key] = v;
+  }
+  const informed = Object.keys(values).length > 0;
+  if (informed && !portion) return { ok: false, message: 'Informe a porção a que os valores se referem.' };
+  if (!informed && portion) return { ok: false, message: 'Informe ao menos um nutriente ou deixe a porção em branco.' };
+  return run(`/catalog/${id}`, async () => {
+    await api('PATCH', `/v1/admin/products/${encodeURIComponent(id)}`, {
+      expectedVersion: Number(s(d, 'version')), allergens, mayContain, nutrition: informed ? { portion, ...values } : null,
+    });
+    return 'Informações ao consumidor salvas. Os terminais recebem no próximo catálogo.';
   });
 }
 

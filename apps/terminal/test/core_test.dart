@@ -4,6 +4,7 @@ import 'package:adapter_one_terminal/src/core/api.dart';
 import 'package:adapter_one_terminal/src/core/cart.dart';
 import 'package:adapter_one_terminal/src/core/catalog.dart';
 import 'package:adapter_one_terminal/src/core/money.dart';
+import 'package:adapter_one_terminal/src/core/product_info.dart';
 import 'package:adapter_one_terminal/src/app_state.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,6 +33,31 @@ String _payload({int price = 2290, int available = 3}) => jsonEncode({
     });
 
 void main() {
+  test('consumer info: old catalogs read as nothing declared; declared data kept exactly; unknown allergen not hidden', () {
+    final old = Catalog.fromPayload(_payload()).products.single;
+    expect([old.allergens, old.mayContain, old.nutrition, old.hasAllergenWarning], [isEmpty, isEmpty, isNull, isFalse]);
+
+    final j = jsonDecode(_payload()) as Map<String, dynamic>;
+    (j['products'] as List).single
+      ..['allergens'] = ['MILK', 'WHEAT']
+      ..['mayContain'] = ['SESAME_FUTURE']
+      ..['nutrition'] = {'portion': '1 unidade (180 g)', 'energyKcal': 520, 'proteinsDg': 285, 'transFatDg': 0, 'sodiumMg': 980};
+    final p = Catalog.fromPayload(jsonEncode(j)).products.single;
+    expect(p.hasAllergenWarning, isTrue);
+    expect(p.allergens.map(allergenLabel), ['Leite', 'Trigo']);
+    expect(p.mayContain.map(allergenLabel), ['SESAME_FUTURE']);
+    expect(p.nutrition!.portion, '1 unidade (180 g)');
+    expect(p.nutrition!.rows.map((r) => '${r.$1.label}: ${r.$2}'), [
+      'Valor energético: 520 kcal',
+      'Proteínas: 28,5 g',
+      'Gorduras trans: 0 g',
+      'Sódio: 980 mg',
+    ]);
+    expect(formatNutrient(NutrientUnit.decigrams, 120), '12 g');
+    expect(formatNutrient(NutrientUnit.decigrams, 5), '0,5 g');
+    expect(ProductNutrition.fromJson({'energyKcal': 10}), isNull, reason: 'no portion, no table');
+  });
+
   test('device config preserves server-bound peripheral states', () {
     final config = DeviceConfig({
       'deviceId': '00000000-0000-4000-8000-000000000001',

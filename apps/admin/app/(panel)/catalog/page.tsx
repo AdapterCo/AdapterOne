@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { api } from '@/lib/api';
 import { money } from '@/lib/format';
@@ -39,7 +40,14 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
               const st = v.stock.find((x: any) => x.branchId === b?.id);
               return (
                 <tr key={v.id} style={p.active ? undefined : { opacity: 0.55 }}>
-                  <td><b>{p.name}</b><div className="muted" style={{ fontSize: 12.5 }}>{catName.get(p.categoryId)}</div></td>
+                  <td>
+                    <Link href={`/catalog/${p.id}`}><b>{p.name}</b></Link>
+                    <div className="muted" style={{ fontSize: 12.5 }}>
+                      {catName.get(p.categoryId)}
+                      {(p.allergens.length > 0 || p.mayContain.length > 0) && ' · alergênicos declarados'}
+                      {p.nutrition && ' · tabela nutricional'}
+                    </div>
+                  </td>
                   <td><code>{v.sku}</code><div className="muted" style={{ fontSize: 12.5 }}>{v.barcode ?? '—'}</div></td>
                   <td className="num">{money(price)}</td>
                   <td className="num">{st ? <>{st.onHand - st.reserved}<div className="muted" style={{ fontSize: 12 }}>{st.reserved} reserv.</div></> : '—'}</td>

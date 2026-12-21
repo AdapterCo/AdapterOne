@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type {
+  Nutrition,
   BranchCreateRequest, CategoryUpsert, PriceSetRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import { AuditService } from '../audit/audit.service.js';
@@ -7,6 +8,31 @@ import type { DevicePrincipal, TenantAdmin } from '../auth/principal.js';
 import { AppError, notFound } from '../common/errors.js';
 import { Db, isCheckViolation, isUniqueViolation, type Client } from '../db/db.js';
 import { CatalogSigner } from './catalog-signer.js';
+
+/** KSEL-007: API field ↔ products column. Order matters only for SQL parameter lists. */
+const NUTRIENTS = [
+  ['energyKcal', 'energy_kcal'], ['carbohydratesDg', 'carbohydrates_dg'], ['totalSugarsDg', 'total_sugars_dg'],
+  ['addedSugarsDg', 'added_sugars_dg'], ['proteinsDg', 'proteins_dg'], ['totalFatDg', 'total_fat_dg'],
+  ['saturatedFatDg', 'saturated_fat_dg'], ['transFatDg', 'trans_fat_dg'], ['fiberDg', 'fiber_dg'], ['sodiumMg', 'sodium_mg'],
+] as const;
+const NUTRITION_COLUMNS = ['nutrition_portion', ...NUTRIENTS.map(([, col]) => col)];
+
+/** Column values for a nutrition table (all null clears it). */
+function nutritionValues(n: Nutrition | null): (string | number | null)[] {
+  return [n?.portion ?? null, ...NUTRIENTS.map(([k]) => n?.[k] ?? null)];
+}
+
+/** Nutrition as registered: only informed nutrients are present. */
+export function nutritionOf(row: Record<string, unknown>): Nutrition | null {
+  if (row.nutrition_portion == null) return null;
+  const n: Record<string, unknown> = { portion: row.nutrition_portion };
+  for (const [k, col] of NUTRIENTS) if (row[col] != null) n[k] = row[col];
+  return n as Nutrition;
+}
+
+const productInfo = (row: Record<string, unknown>) => ({
+  allergens: row.allergens as string[], mayContain: row.may_contain as string[], nutrition: nutritionOf(row),
+});
 
 const iso = (d: Date) => d.toISOString();
 
@@ -75,7 +101,7 @@ export class CatalogService {
       const stock = (await c.query('SELECT branch_id, variant_id, on_hand, reserved FROM stock_positions')).rows;
       return products.map(pr => ({
         id: pr.id, categoryId: pr.category_id, name: pr.name, description: pr.description, active: pr.active,
-        version: pr.version, updatedAt: iso(pr.updated_at),
+        version: pr.version, updatedAt: iso(pr.updated_at), ...productInfo(pr),
         variants: variants.filter(v => v.product_id === pr.id).map(v => ({
           id: v.id, sku: v.sku, barcode: v.barcode, name: v.name, active: v.active,
           prices: prices.filter(x => x.variant_id === v.id).map(x => ({ branchId: x.branch_id, amountMinor: x.amount_minor })),
@@ -90,8 +116,9 @@ export class CatalogService {
       if (!(await c.query('SELECT 1 FROM categories WHERE id = $1', [b.categoryId])).rowCount) throw notFound();
       try {
         const pr = (await c.query(
-          'INSERT INTO products(tenant_id, category_id, name, description, active) VALUES ($1,$2,$3,$4,$5) RETURNING id, version',
-          [p.tenantId, b.categoryId, b.name, b.description, b.active])).rows[0];
+          `INSERT INTO products(tenant_id, category_id, name, description, active, allergens, may_contain, ${NUTRITION_COLUMNS.join(', ')})
+           VALUES ($1,$2,$3,$4,$5,$6,$7,${NUTRITION_COLUMNS.map((_, i) => '$' + (i + 8)).join(',')}) RETURNING id, version`,
+          [p.tenantId, b.categoryId, b.name, b.description, b.active, b.allergens, b.mayContain, ...nutritionValues(b.nutrition)])).rows[0];
         const variants = [];
         for (const v of b.variants) {
           const r = (await c.query(
@@ -112,17 +139,34 @@ export class CatalogService {
   async updateProduct(p: TenantAdmin, id: string, b: ProductUpdateRequest, cid: string) {
     return this.db.tx(this.ctx(p), async c => {
       if (b.categoryId && !(await c.query('SELECT 1 FROM categories WHERE id = $1', [b.categoryId])).rowCount) throw notFound();
-      const r = (await c.query(
-        `UPDATE products SET category_id = COALESCE($3, category_id), name = COALESCE($4, name),
-           description = COALESCE($5, description), active = COALESCE($6, active), version = version + 1, updated_at = now()
-         WHERE id = $1 AND version = $2 RETURNING id, version`,
-        [id, b.expectedVersion, b.categoryId ?? null, b.name ?? null, b.description ?? null, b.active ?? null])).rows[0];
+      // Info fields are replaced only when present (nutrition: null clears it); the rest keep COALESCE semantics.
+      const sets: string[] = [];
+      const params: unknown[] = [id, b.expectedVersion, b.categoryId ?? null, b.name ?? null, b.description ?? null, b.active ?? null];
+      const set = (col: string, v: unknown) => { params.push(v); sets.push(`${col} = $${params.length}`); };
+      if (b.allergens !== undefined) set('allergens', b.allergens);
+      if (b.mayContain !== undefined) set('may_contain', b.mayContain);
+      if (b.nutrition !== undefined) nutritionValues(b.nutrition).forEach((v, i) => set(NUTRITION_COLUMNS[i]!, v));
+      let r;
+      try {
+        r = (await c.query(
+          `UPDATE products SET category_id = COALESCE($3, category_id), name = COALESCE($4, name),
+             description = COALESCE($5, description), active = COALESCE($6, active), ${sets.map(x => x + ', ').join('')}
+             version = version + 1, updated_at = now()
+           WHERE id = $1 AND version = $2 RETURNING id, version`, params)).rows[0];
+      } catch (e) {
+        // e.g. only one list sent and it overlaps the stored other list
+        if (isCheckViolation(e)) throw new AppError('VALIDATION_FAILED', 400, 'An allergen cannot be both "contains" and "may contain"');
+        throw e;
+      }
       if (!r) {
         if ((await c.query('SELECT 1 FROM products WHERE id = $1', [id])).rowCount) throw new AppError('VERSION_CONFLICT', 409);
         throw notFound();
       }
       await this.bump(c);
-      await this.audit.record(c, p.tenantId, this.actor(p), 'PRODUCT_UPDATED', 'product', id, cid, { version: r.version });
+      const infoChanged = (['allergens', 'mayContain', 'nutrition'] as const).filter(k => b[k] !== undefined);
+      await this.audit.record(c, p.tenantId, this.actor(p), 'PRODUCT_UPDATED', 'product', id, cid, {
+        version: r.version, ...(infoChanged.length ? { consumerInfoChanged: infoChanged } : {}),
+      });
       return { id, version: r.version };
     });
   }
@@ -175,7 +219,8 @@ export class CatalogService {
       const version = (await c.query('SELECT version FROM catalog_versions WHERE branch_id = $1', [p.branchId])).rows[0]?.version ?? 0;
       const categories = (await c.query('SELECT id, name, sort_order FROM categories WHERE active ORDER BY sort_order, name')).rows;
       const rows = (await c.query(
-        `SELECT pr.id AS product_id, pr.category_id, pr.name AS product_name, pr.description,
+        `SELECT pr.id AS product_id, pr.category_id, pr.name AS product_name, pr.description, pr.allergens, pr.may_contain,
+                ${NUTRITION_COLUMNS.map(col => 'pr.' + col).join(', ')},
                 v.id, v.sku, v.barcode, v.name, bp.amount_minor, COALESCE(sp.on_hand - sp.reserved, 0) AS available
          FROM products pr
          JOIN categories cat ON cat.tenant_id = pr.tenant_id AND cat.id = pr.category_id AND cat.active
@@ -183,10 +228,13 @@ export class CatalogService {
          JOIN branch_prices bp ON bp.tenant_id = v.tenant_id AND bp.variant_id = v.id AND bp.branch_id = $1
          LEFT JOIN stock_positions sp ON sp.tenant_id = v.tenant_id AND sp.variant_id = v.id AND sp.branch_id = $1
          WHERE pr.active ORDER BY pr.name, v.sku`, [p.branchId])).rows;
-      const products = new Map<string, { id: string; categoryId: string; name: string; description: string; variants: unknown[] }>();
+      const products = new Map<string, { id: string; categoryId: string; name: string; description: string; variants: unknown[] } & ReturnType<typeof productInfo>>();
       for (const r of rows) {
         let pr = products.get(r.product_id);
-        if (!pr) { pr = { id: r.product_id, categoryId: r.category_id, name: r.product_name, description: r.description, variants: [] }; products.set(r.product_id, pr); }
+        if (!pr) {
+          pr = { id: r.product_id, categoryId: r.category_id, name: r.product_name, description: r.description, ...productInfo(r), variants: [] };
+          products.set(r.product_id, pr);
+        }
         pr.variants.push({ id: r.id, sku: r.sku, barcode: r.barcode, name: r.name, priceMinor: r.amount_minor, available: Number(r.available) });
       }
       return {

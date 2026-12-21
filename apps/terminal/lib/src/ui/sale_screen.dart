@@ -10,6 +10,7 @@ import '../core/api.dart';
 import '../theme.dart';
 import 'checkout.dart';
 import 'order_dialogs.dart';
+import 'product_info_dialog.dart';
 import 'widgets.dart';
 
 /// Sale screen shared by kiosk (self-service, touch-first, idle reset) and PDV (assisted, barcode entry).
@@ -80,6 +81,11 @@ class _SaleScreenState extends State<SaleScreen> {
     final text = await showDialog<String>(context: context, builder: (_) => NoteDialog(productName: l.productName, initial: l.note));
     if (text == null || !mounted) return;
     setState(() => cart.setNote(l, text));
+  }
+
+  void _showInfo(CatalogProduct p, VoidCallback? onAdd) {
+    _touch();
+    showDialog<void>(context: context, builder: (_) => ProductInfoDialog(product: p, onAdd: onAdd));
   }
 
   void _scan(String code) {
@@ -346,7 +352,7 @@ class _SaleScreenState extends State<SaleScreen> {
         return Semantics(
           button: !soldOut && !s.offline,
           enabled: !soldOut && !s.offline,
-          label: '$name, ${formatBrl(v.priceMinor)}${soldOut ? ', esgotado' : s.offline ? ', indisponível sem conexão' : ', adicionar ao pedido'}',
+          label: '$name, ${formatBrl(v.priceMinor)}${p.hasAllergenWarning ? ', contém alergênicos declarados' : ''}${soldOut ? ', esgotado' : s.offline ? ', indisponível sem conexão' : ', adicionar ao pedido'}',
           child: Card(
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -354,14 +360,26 @@ class _SaleScreenState extends State<SaleScreen> {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(color: Brand.forest100, borderRadius: BorderRadius.circular(12)),
-                  alignment: Alignment.center,
-                  child: Text(p.name.characters.first.toUpperCase(),
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Brand.forest700)),
-                ),
+                Row(children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(color: Brand.forest100, borderRadius: BorderRadius.circular(12)),
+                    alignment: Alignment.center,
+                    child: Text(p.name.characters.first.toUpperCase(),
+                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Brand.forest700)),
+                  ),
+                  const SizedBox(width: 8),
+                  // KSEL-008: a real, declared warning is visible before opening the details.
+                  if (p.hasAllergenWarning) const Pill('Alergênicos', bg: Brand.cautionBg, fg: Brand.cautionInk, icon: Icons.warning_amber_rounded),
+                  const Spacer(),
+                  if (p.hasConsumerInfo)
+                    IconButton(
+                      tooltip: 'Informações de ${p.name}',
+                      onPressed: () => _showInfo(p, soldOut || s.offline ? null : () => _add(v, name)),
+                      icon: const Icon(Icons.info_outline, color: Brand.forest700),
+                    ),
+                ]),
                 const SizedBox(height: 10),
                 Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
                 Text(p.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Brand.ink600, fontSize: 13)),

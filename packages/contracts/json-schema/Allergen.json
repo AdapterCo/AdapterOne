@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "string",
+  "enum": [
+    "GLUTEN",
+    "LACTOSE",
+    "WHEAT",
+    "RYE",
+    "BARLEY",
+    "OATS",
+    "CRUSTACEANS",
+    "EGGS",
+    "FISH",
+    "PEANUTS",
+    "SOY",
+    "MILK",
+    "ALMONDS",
+    "HAZELNUTS",
+    "CASHEWS",
+    "BRAZIL_NUTS",
+    "MACADAMIAS",
+    "WALNUTS",
+    "PECANS",
+    "PISTACHIOS",
+    "PINE_NUTS",
+    "CHESTNUTS",
+    "NATURAL_LATEX"
+  ]
+}

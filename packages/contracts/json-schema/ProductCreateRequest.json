@@ -60,6 +60,212 @@
         ],
         "additionalProperties": false
       }
+    },
+    "allergens": {
+      "maxItems": 23,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "GLUTEN",
+          "LACTOSE",
+          "WHEAT",
+          "RYE",
+          "BARLEY",
+          "OATS",
+          "CRUSTACEANS",
+          "EGGS",
+          "FISH",
+          "PEANUTS",
+          "SOY",
+          "MILK",
+          "ALMONDS",
+          "HAZELNUTS",
+          "CASHEWS",
+          "BRAZIL_NUTS",
+          "MACADAMIAS",
+          "WALNUTS",
+          "PECANS",
+          "PISTACHIOS",
+          "PINE_NUTS",
+          "CHESTNUTS",
+          "NATURAL_LATEX"
+        ]
+      }
+    },
+    "mayContain": {
+      "maxItems": 23,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "GLUTEN",
+          "LACTOSE",
+          "WHEAT",
+          "RYE",
+          "BARLEY",
+          "OATS",
+          "CRUSTACEANS",
+          "EGGS",
+          "FISH",
+          "PEANUTS",
+          "SOY",
+          "MILK",
+          "ALMONDS",
+          "HAZELNUTS",
+          "CASHEWS",
+          "BRAZIL_NUTS",
+          "MACADAMIAS",
+          "WALNUTS",
+          "PECANS",
+          "PISTACHIOS",
+          "PINE_NUTS",
+          "CHESTNUTS",
+          "NATURAL_LATEX"
+        ]
+      }
+    },
+    "nutrition": {
+      "default": null,
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "portion": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "energyKcal": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9999
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "carbohydratesDg": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 99999
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "totalSugarsDg": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 99999
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "addedSugarsDg": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 99999
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "proteinsDg": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 99999
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "totalFatDg": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 99999
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "saturatedFatDg": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 99999
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "transFatDg": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 99999
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "fiberDg": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 99999
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sodiumMg": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 99999
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "portion"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [

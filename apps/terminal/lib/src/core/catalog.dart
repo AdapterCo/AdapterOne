@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'product_info.dart';
+
 class CatalogCategory {
   CatalogCategory(this.id, this.name, this.sortOrder);
   final String id;
@@ -24,12 +26,31 @@ class CatalogVariant {
 }
 
 class CatalogProduct {
-  CatalogProduct({required this.id, required this.categoryId, required this.name, required this.description, required this.variants});
+  CatalogProduct({
+    required this.id,
+    required this.categoryId,
+    required this.name,
+    required this.description,
+    required this.variants,
+    this.allergens = const [],
+    this.mayContain = const [],
+    this.nutrition,
+  });
   final String id;
   final String categoryId;
   final String name;
   final String description;
   final List<CatalogVariant> variants;
+
+  /// KSEL-008: declared by the establishment ("contém" / "pode conter").
+  final List<String> allergens;
+  final List<String> mayContain;
+
+  /// KSEL-007: null when not registered.
+  final ProductNutrition? nutrition;
+
+  bool get hasAllergenWarning => allergens.isNotEmpty || mayContain.isNotEmpty;
+  bool get hasConsumerInfo => hasAllergenWarning || nutrition != null || description.isNotEmpty;
 }
 
 class Catalog {
@@ -54,6 +75,10 @@ class Catalog {
             categoryId: p['categoryId'] as String,
             name: p['name'] as String,
             description: (p['description'] as String?) ?? '',
+            // Catalogs signed before KSEL-007/008 have no such fields: read as "nothing declared".
+            allergens: codesFromJson(p['allergens']),
+            mayContain: codesFromJson(p['mayContain']),
+            nutrition: ProductNutrition.fromJson(p['nutrition']),
             variants: [
               for (final v in p['variants'] as List)
                 CatalogVariant(
