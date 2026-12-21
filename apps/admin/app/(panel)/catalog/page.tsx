@@ -46,6 +46,8 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                       {catName.get(p.categoryId)}
                       {(p.allergens.length > 0 || p.mayContain.length > 0) && ' · alergênicos declarados'}
                       {p.nutrition && ' · tabela nutricional'}
+                      {p.channels.length === 1 && (p.channels[0] === 'PDV' ? ' · só caixa' : ' · só totem')}
+                      {p.availability.length > 0 && ' · horário restrito'}
                     </div>
                   </td>
                   <td><code>{v.sku}</code><div className="muted" style={{ fontSize: 12.5 }}>{v.barcode ?? '—'}</div></td>

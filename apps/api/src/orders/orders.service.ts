@@ -65,14 +65,26 @@ export class OrdersService {
   }
 
   /** Authoritative pricing from the branch price list. Client-supplied prices do not exist in the contract. */
-  private async price(c: Client, branchId: string, lines: NormalLine[]) {
+  /**
+   * Server-authoritative price and availability. CAT-011: the product must be sold on the device's channel and,
+   * when it has time windows, the branch's local time (now, in the branch timezone) must fall inside one of them.
+   */
+  private async price(c: Client, branchId: string, mode: 'KIOSK' | 'PDV', lines: NormalLine[]) {
     const rows = (await c.query(
       `SELECT v.id, v.sku, v.name AS vname, pr.name AS pname, bp.amount_minor
        FROM variants v
        JOIN products pr ON pr.tenant_id = v.tenant_id AND pr.id = v.product_id AND pr.active
        JOIN categories cat ON cat.tenant_id = pr.tenant_id AND cat.id = pr.category_id AND cat.active
        JOIN branch_prices bp ON bp.tenant_id = v.tenant_id AND bp.variant_id = v.id AND bp.branch_id = $1
-       WHERE v.id = ANY($2::uuid[]) AND v.active`, [branchId, lines.map(l => l.variantId)])).rows;
+       WHERE v.id = ANY($2::uuid[]) AND v.active AND $3 = ANY(pr.channels)
+         AND (NOT EXISTS (SELECT 1 FROM product_availability_windows w WHERE w.product_id = pr.id)
+              OR EXISTS (
+                SELECT 1 FROM product_availability_windows w
+                CROSS JOIN (SELECT now() AT TIME ZONE b.timezone AS lt FROM branches b WHERE b.id = $1) l
+                WHERE w.product_id = pr.id AND w.weekday = EXTRACT(DOW FROM l.lt)
+                  AND EXTRACT(HOUR FROM l.lt) * 60 + EXTRACT(MINUTE FROM l.lt) >= w.start_minute
+                  AND EXTRACT(HOUR FROM l.lt) * 60 + EXTRACT(MINUTE FROM l.lt) < w.end_minute))`,
+      [branchId, lines.map(l => l.variantId), mode])).rows;
     const byId = new Map(rows.map(r => [r.id as string, r]));
     let total = 0;
     const priced: PricedLine[] = lines.map(l => {
@@ -92,7 +104,7 @@ export class OrdersService {
       const operatorId = await this.devices.resolveOperator(c, p, operatorToken);
       await this.requireOpenShift(c, p, operatorId);
       const lines = this.normalize(req);
-      const priced = await this.price(c, p.branchId, lines);
+      const priced = await this.price(c, p.branchId, p.mode, lines);
       const coupon = req.couponCode ? await this.coupons.evaluate(c, p, req.couponCode, priced.totalMinor, false) : null;
       const q = this.withCoupon(priced, coupon);
       const avail = (await c.query(
@@ -128,7 +140,7 @@ export class OrdersService {
           await c.query(
             'SELECT 1 FROM stock_positions WHERE branch_id = $1 AND variant_id = ANY($2::uuid[]) ORDER BY variant_id FOR UPDATE',
             [p.branchId, lines.map(l => l.variantId)]);
-          const priced = await this.price(c, p.branchId, lines);
+          const priced = await this.price(c, p.branchId, p.mode, lines);
           // Coupon row is locked after the stock rows (same order as cancellation) so the use limit holds under concurrency.
           const coupon = req.couponCode ? await this.coupons.evaluate(c, p, req.couponCode, priced.totalMinor, true) : null;
           const q = this.withCoupon(priced, coupon);

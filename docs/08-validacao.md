@@ -156,3 +156,26 @@ alergênicos" e "não cadastrada".
 
 **Não validado:** app Windows; revisão por especialista em rotulagem/informação ao consumidor; variações com
 composição diferente (declaração é por produto). KSEL-007 e KSEL-008 continuam `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Disponibilidade por canal e horário — CAT-011 (2026-12-21)
+
+**Implementado:** migration `0008_product_availability.sql` (`products.channels` com CHECK; tabela
+`product_availability_windows` com RLS e FK composta). O catálogo assinado de cada dispositivo só traz produtos do
+seu canal e leva janelas e fuso da loja. Cotação e pedido verificam canal e janela no servidor (fuso da loja); fora da
+regra, `PRODUCT_UNAVAILABLE`. Painel com canais e um período por dia; terminal mostra horário e bloqueia fora dele.
+Decisões na ADR 0010. Filial continua definida pelo preço da loja.
+
+**Testes automáticos:** fundação 11/11, contracts 6/6, payment-adapters 5/5, peripheral-adapters 4/4, simulador 3/3,
+API 58/58 (3 novos em `product-availability.test.ts`: produto só do caixa some do catálogo do totem e é recusado
+mesmo com catálogo antigo, enquanto o caixa vende; janela que cobre agora permite, janela só em outro dia recusa no
+totem e no caixa, sem janelas volta a permitir, catálogo leva janelas e fuso; 6 entradas inválidas e janelas
+adjacentes aceitas). Terminal: `flutter analyze` sem problemas, `flutter test` 14/14 (mapeamento de dia da semana,
+fim exclusivo, rótulos). Typecheck e `next build` sem erros. Migration 0008 aplicada ao banco de desenvolvimento.
+
+**E2E (One Manager + moto g 20, simulação, 21/12 às 00:30, segunda-feira):** Classic Burger restrito a segunda
+11:00–15:00 e Onion Rings só no caixa. No celular, o Classic Burger mostrou "Hoje: 11:00–15:00" e "Fora do horário"
+e o toque não adicionou nada; o Onion Rings sumiu do totem. No painel, 15:00–11:00 foi recusado com mensagem; dois
+salvamentos seguidos na mesma página funcionaram. Os dois produtos foram restaurados ao estado original ao final.
+
+**Não validado:** caixa (PDV) em aparelho; app Windows; aparelho com fuso diferente da loja; feriados e exceções de
+data (fora do escopo desta entrega). CAT-011 continua `PENDENTE_VALIDACAO_COMERCIAL`.

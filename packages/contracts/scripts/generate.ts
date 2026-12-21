@@ -21,7 +21,7 @@ const schemas: Record<string, z.ZodType> = {
   OperatorSignInRequest: C.OperatorSignInRequest, OperatorSession: C.OperatorSession,
   CategoryUpsert: C.CategoryUpsert, ProductCreateRequest: C.ProductCreateRequest, ProductUpdateRequest: C.ProductUpdateRequest,
   PriceSetRequest: C.PriceSetRequest, StockAdjustRequest: C.StockAdjustRequest, CatalogPayload: C.CatalogPayload,
-  Allergen: C.Allergen, Nutrition: C.Nutrition,
+  Allergen: C.Allergen, Nutrition: C.Nutrition, AvailabilityWindow: C.AvailabilityWindow,
   SignedCatalog: C.SignedCatalog, QuoteRequest: C.QuoteRequest, Quote: C.Quote, OrderCreateRequest: C.OrderCreateRequest,
   Order: C.Order, Payment: C.Payment, PaymentIntentRequest: C.PaymentIntentRequest, AuditEvent: C.AuditEvent,
   Shift: C.Shift, Operator: C.Operator, ShiftSummary: C.ShiftSummary,

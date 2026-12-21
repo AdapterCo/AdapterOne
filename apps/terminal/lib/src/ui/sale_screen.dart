@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../core/cart.dart';
+import '../core/availability.dart';
 import '../core/catalog.dart';
 import '../core/money.dart';
 import '../core/api.dart';
@@ -95,7 +96,12 @@ class _SaleScreenState extends State<SaleScreen> {
     _barcode.clear();
     _barcodeFocus.requestFocus();
     if (v == null) return setState(() => _toast = 'Código $code não encontrado no catálogo.');
-    _add(v, c.productOf(v.id)?.name ?? v.name);
+    final p = c.productOf(v.id);
+    if (p != null && !p.availableAt(DateTime.now())) {
+      final hours = todayLabel(p.availability, DateTime.now());
+      return setState(() => _toast = '${p.name} está fora do horário de venda${hours == null ? '' : ' ($hours)'}.');
+    }
+    _add(v, p?.name ?? v.name);
   }
 
   /// Asks the server to price the cart with the code. Only a server quote fills in the discount.
@@ -347,12 +353,16 @@ class _SaleScreenState extends State<SaleScreen> {
       itemCount: tiles.length,
       itemBuilder: (_, i) {
         final (p, v) = tiles[i];
-        final soldOut = v.available <= 0;
+        // CAT-011: outside the product's hours it cannot be added (the server refuses it anyway).
+        final now = DateTime.now();
+        final closed = !p.availableAt(now);
+        final hours = todayLabel(p.availability, now);
+        final soldOut = v.available <= 0 || closed;
         final name = p.variants.length > 1 ? '${p.name} · ${v.name}' : p.name;
         return Semantics(
           button: !soldOut && !s.offline,
           enabled: !soldOut && !s.offline,
-          label: '$name, ${formatBrl(v.priceMinor)}${p.hasAllergenWarning ? ', contém alergênicos declarados' : ''}${soldOut ? ', esgotado' : s.offline ? ', indisponível sem conexão' : ', adicionar ao pedido'}',
+          label: '$name, ${formatBrl(v.priceMinor)}${p.hasAllergenWarning ? ', contém alergênicos declarados' : ''}${closed ? ', fora do horário' : soldOut ? ', esgotado' : s.offline ? ', indisponível sem conexão' : ', adicionar ao pedido'}',
           child: Card(
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -382,12 +392,17 @@ class _SaleScreenState extends State<SaleScreen> {
                 ]),
                 const SizedBox(height: 10),
                 Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
-                Text(p.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Brand.ink600, fontSize: 13)),
+                Text(p.description, maxLines: hours == null ? 2 : 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Brand.ink600, fontSize: 13)),
+                if (hours != null)
+                  Text(hours, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: closed ? Brand.cautionInk : Brand.ink600, fontSize: 13, fontWeight: FontWeight.w600)),
                 const Spacer(),
                 Row(children: [
                   Text(formatBrl(v.priceMinor), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Brand.forest800)),
                   const Spacer(),
-                  soldOut
+                  closed
+                      ? const Pill('Fora do horário', bg: Brand.cautionBg, fg: Brand.cautionInk)
+                      : soldOut
                       ? const Pill('Esgotado')
                       : const Icon(Icons.add_circle, color: Brand.amber500, size: 32),
                 ]),

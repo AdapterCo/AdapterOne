@@ -51,6 +51,21 @@ export function parseNutrient(input: string, unit: 'kcal' | 'g' | 'mg'): number 
 /** 125 → "12,5" (inverse of parseNutrient for g). */
 export const decigrams = (dg: number) => (dg % 10 === 0 ? String(dg / 10) : `${Math.floor(dg / 10)},${dg % 10}`);
 
+/** CAT-011: weekdays in API order (0 = Sunday). */
+export const WEEKDAYS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+
+/** "HH:MM" → minute of day; "00:00" as an end means 24:00 (1440). null = invalid. */
+export function parseClock(v: string, isEnd = false): number | null {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(v.trim());
+  if (!m) return null;
+  const minute = Number(m[1]) * 60 + Number(m[2]);
+  return isEnd && minute === 0 ? 1440 : minute;
+}
+
+/** Minute of day → "HH:MM" for <input type="time"> (1440 → "00:00"). */
+export const clock = (minute: number) =>
+  minute >= 1440 ? '00:00' : `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+
 /** "10,5%" from basis points. */
 export const percent = (bp: number) => `${(bp / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
 

@@ -233,6 +233,22 @@ export const Nutrition = z.strictObject({
   totalFatDg: Decigrams, saturatedFatDg: Decigrams, transFatDg: Decigrams, fiberDg: Decigrams,
   sodiumMg: z.int().min(0).max(99999).nullable().optional(),
 }).refine(n => Object.entries(n).some(([k, v]) => k !== 'portion' && v != null), 'Inform at least one nutrient');
+/** CAT-011: weekly window in the branch's local time, [startMinute, endMinute). 0 = Sunday. */
+export const AvailabilityWindow = z.strictObject({
+  weekday: z.int().min(0).max(6),
+  startMinute: z.int().min(0).max(1439),
+  endMinute: z.int().min(1).max(1440),
+}).refine(w => w.endMinute > w.startMinute, 'endMinute must be after startMinute (split periods that cross midnight)');
+/** Empty = always available. Overlapping windows on the same day are refused. */
+const AvailabilityList = z.array(AvailabilityWindow).max(28).superRefine((ws, ctx) => {
+  const sorted = [...ws].sort((a, b) => a.weekday - b.weekday || a.startMinute - b.startMinute);
+  for (let i = 1; i < sorted.length; i++) {
+    const [a, b] = [sorted[i - 1]!, sorted[i]!];
+    if (a.weekday === b.weekday && b.startMinute < a.endMinute) ctx.addIssue({ code: 'custom', message: `Overlapping windows on weekday ${a.weekday}` });
+  }
+}).transform(ws => [...ws].sort((a, b) => a.weekday - b.weekday || a.startMinute - b.startMinute));
+const ChannelList = z.array(z.enum(['KIOSK', 'PDV'])).min(1).max(2).transform(a => [...new Set(a)].sort());
+
 const productInfoRefine = (b: { allergens?: string[]; mayContain?: string[] }, ctx: z.RefinementCtx) => {
   const both = (b.allergens ?? []).filter(a => (b.mayContain ?? []).includes(a));
   if (both.length) ctx.addIssue({ code: 'custom', path: ['mayContain'], message: `Declared as both "contains" and "may contain": ${both.join(', ')}` });
@@ -246,6 +262,8 @@ export const ProductCreateRequest = z.strictObject({
   allergens: AllergenList.default([]),
   mayContain: AllergenList.default([]),
   nutrition: Nutrition.nullable().default(null),
+  channels: ChannelList.default(['KIOSK', 'PDV']),
+  availability: AvailabilityList.default([]),
 }).superRefine(productInfoRefine);
 export const ProductUpdateRequest = z.strictObject({
   expectedVersion: z.int().min(1),
@@ -258,6 +276,9 @@ export const ProductUpdateRequest = z.strictObject({
   mayContain: AllergenList.optional(),
   /** null clears the nutrition table; absent keeps it. */
   nutrition: Nutrition.nullable().optional(),
+  /** CAT-011: replaced when present. */
+  channels: ChannelList.optional(),
+  availability: AvailabilityList.optional(),
 }).superRefine(productInfoRefine);
 export const PriceSetRequest = z.strictObject({
   branchId: Uuid,
@@ -278,6 +299,8 @@ export const CatalogVariant = z.object({
 export const CatalogProduct = z.object({
   id: Uuid, categoryId: Uuid, name: z.string(), description: z.string(),
   allergens: z.array(Allergen), mayContain: z.array(Allergen), nutrition: Nutrition.nullable(),
+  /** CAT-011: empty = always. The server enforces it at quote/order time; terminals use it for display. */
+  availability: z.array(AvailabilityWindow),
   variants: z.array(CatalogVariant),
 });
 export const CatalogPayload = z.object({
@@ -285,6 +308,8 @@ export const CatalogPayload = z.object({
   branchId: Uuid,
   version: z.int().min(0),
   issuedAt: IsoDateTime,
+  /** IANA zone of the branch; availability windows are in this local time. */
+  timezone: z.string(),
   categories: z.array(z.object({ id: Uuid, name: z.string(), sortOrder: z.int() })),
   products: z.array(CatalogProduct),
 });
@@ -368,6 +393,7 @@ export type CategoryUpsert = z.infer<typeof CategoryUpsert>;
 export type ProductCreateRequest = z.infer<typeof ProductCreateRequest>;
 export type ProductUpdateRequest = z.infer<typeof ProductUpdateRequest>;
 export type Nutrition = z.infer<typeof Nutrition>;
+export type AvailabilityWindow = z.infer<typeof AvailabilityWindow>;
 export type PriceSetRequest = z.infer<typeof PriceSetRequest>;
 export type StockAdjustRequest = z.infer<typeof StockAdjustRequest>;
 export type CatalogPayload = z.infer<typeof CatalogPayload>;

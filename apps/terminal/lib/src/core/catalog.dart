@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'availability.dart';
 import 'product_info.dart';
 
 class CatalogCategory {
@@ -35,6 +36,7 @@ class CatalogProduct {
     this.allergens = const [],
     this.mayContain = const [],
     this.nutrition,
+    this.availability = const [],
   });
   final String id;
   final String categoryId;
@@ -48,6 +50,10 @@ class CatalogProduct {
 
   /// KSEL-007: null when not registered.
   final ProductNutrition? nutrition;
+
+  /// CAT-011: empty = always available. Evaluated with the device clock for display; the server decides.
+  final List<AvailabilityWindow> availability;
+  bool availableAt(DateTime local) => isAvailableAt(availability, local);
 
   bool get hasAllergenWarning => allergens.isNotEmpty || mayContain.isNotEmpty;
   bool get hasConsumerInfo => hasAllergenWarning || nutrition != null || description.isNotEmpty;
@@ -79,6 +85,7 @@ class Catalog {
             allergens: codesFromJson(p['allergens']),
             mayContain: codesFromJson(p['mayContain']),
             nutrition: ProductNutrition.fromJson(p['nutrition']),
+            availability: AvailabilityWindow.listFromJson(p['availability']),
             variants: [
               for (final v in p['variants'] as List)
                 CatalogVariant(

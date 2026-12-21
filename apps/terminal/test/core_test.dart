@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:adapter_one_terminal/src/core/api.dart';
+import 'package:adapter_one_terminal/src/core/availability.dart';
 import 'package:adapter_one_terminal/src/core/cart.dart';
 import 'package:adapter_one_terminal/src/core/catalog.dart';
 import 'package:adapter_one_terminal/src/core/money.dart';
@@ -33,6 +34,31 @@ String _payload({int price = 2290, int available = 3}) => jsonEncode({
     });
 
 void main() {
+  test('availability windows: no windows = always; weekday mapping; end exclusive; labels', () {
+    final old = Catalog.fromPayload(_payload()).products.single;
+    expect(old.availability, isEmpty);
+    expect(old.availableAt(DateTime(2026, 12, 21, 3)), isTrue);
+
+    final j = jsonDecode(_payload()) as Map<String, dynamic>;
+    (j['products'] as List).single['availability'] = [
+      {'weekday': 1, 'startMinute': 660, 'endMinute': 900}, // Monday 11:00–15:00
+      {'weekday': 1, 'startMinute': 1080, 'endMinute': 1440}, // Monday 18:00–24:00
+      {'weekday': 0, 'startMinute': 600, 'endMinute': 720}, // Sunday 10:00–12:00
+    ];
+    final p = Catalog.fromPayload(jsonEncode(j)).products.single;
+    final monday = DateTime(2026, 12, 21); // a Monday
+    expect(monday.weekday, DateTime.monday);
+    expect(p.availableAt(monday.add(const Duration(hours: 10, minutes: 59))), isFalse);
+    expect(p.availableAt(monday.add(const Duration(hours: 11))), isTrue);
+    expect(p.availableAt(monday.add(const Duration(hours: 15))), isFalse, reason: 'end is exclusive');
+    expect(p.availableAt(monday.add(const Duration(hours: 23, minutes: 59))), isTrue);
+    expect(p.availableAt(DateTime(2026, 12, 20, 11)), isTrue, reason: 'Sunday maps to weekday 0');
+    expect(p.availableAt(DateTime(2026, 12, 22, 12)), isFalse, reason: 'no window on Tuesday');
+    expect(todayLabel(p.availability, monday), 'Hoje: 11:00–15:00, 18:00–24:00');
+    expect(todayLabel(p.availability, DateTime(2026, 12, 22)), 'Não disponível hoje');
+    expect(todayLabel(old.availability, monday), isNull);
+  });
+
   test('consumer info: old catalogs read as nothing declared; declared data kept exactly; unknown allergen not hidden', () {
     final old = Catalog.fromPayload(_payload()).products.single;
     expect([old.allergens, old.mayContain, old.nutrition, old.hasAllergenWarning], [isEmpty, isEmpty, isNull, isFalse]);

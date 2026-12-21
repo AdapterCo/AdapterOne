@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type {
-  Nutrition,
+  AvailabilityWindow, Nutrition,
   BranchCreateRequest, CategoryUpsert, PriceSetRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import { AuditService } from '../audit/audit.service.js';
@@ -28,6 +28,26 @@ export function nutritionOf(row: Record<string, unknown>): Nutrition | null {
   const n: Record<string, unknown> = { portion: row.nutrition_portion };
   for (const [k, col] of NUTRIENTS) if (row[col] != null) n[k] = row[col];
   return n as Nutrition;
+}
+
+/** CAT-011: replaces the windows of one product (inside the caller's transaction). */
+async function replaceWindows(c: Client, tenantId: string, productId: string, ws: AvailabilityWindow[]) {
+  await c.query('DELETE FROM product_availability_windows WHERE product_id = $1', [productId]);
+  for (const w of ws) {
+    await c.query('INSERT INTO product_availability_windows(tenant_id, product_id, weekday, start_minute, end_minute) VALUES ($1,$2,$3,$4,$5)',
+      [tenantId, productId, w.weekday, w.startMinute, w.endMinute]);
+  }
+}
+
+async function windowsByProduct(c: Client) {
+  const m = new Map<string, AvailabilityWindow[]>();
+  const rows = (await c.query('SELECT product_id, weekday, start_minute, end_minute FROM product_availability_windows ORDER BY weekday, start_minute')).rows;
+  for (const r of rows) {
+    const l = m.get(r.product_id) ?? [];
+    l.push({ weekday: r.weekday, startMinute: r.start_minute, endMinute: r.end_minute });
+    m.set(r.product_id, l);
+  }
+  return m;
 }
 
 const productInfo = (row: Record<string, unknown>) => ({
@@ -99,9 +119,11 @@ export class CatalogService {
       const variants = (await c.query('SELECT * FROM variants ORDER BY sku')).rows;
       const prices = (await c.query('SELECT branch_id, variant_id, amount_minor FROM branch_prices')).rows;
       const stock = (await c.query('SELECT branch_id, variant_id, on_hand, reserved FROM stock_positions')).rows;
+      const windows = await windowsByProduct(c);
       return products.map(pr => ({
         id: pr.id, categoryId: pr.category_id, name: pr.name, description: pr.description, active: pr.active,
         version: pr.version, updatedAt: iso(pr.updated_at), ...productInfo(pr),
+        channels: pr.channels as string[], availability: windows.get(pr.id) ?? [],
         variants: variants.filter(v => v.product_id === pr.id).map(v => ({
           id: v.id, sku: v.sku, barcode: v.barcode, name: v.name, active: v.active,
           prices: prices.filter(x => x.variant_id === v.id).map(x => ({ branchId: x.branch_id, amountMinor: x.amount_minor })),
@@ -116,9 +138,10 @@ export class CatalogService {
       if (!(await c.query('SELECT 1 FROM categories WHERE id = $1', [b.categoryId])).rowCount) throw notFound();
       try {
         const pr = (await c.query(
-          `INSERT INTO products(tenant_id, category_id, name, description, active, allergens, may_contain, ${NUTRITION_COLUMNS.join(', ')})
-           VALUES ($1,$2,$3,$4,$5,$6,$7,${NUTRITION_COLUMNS.map((_, i) => '$' + (i + 8)).join(',')}) RETURNING id, version`,
-          [p.tenantId, b.categoryId, b.name, b.description, b.active, b.allergens, b.mayContain, ...nutritionValues(b.nutrition)])).rows[0];
+          `INSERT INTO products(tenant_id, category_id, name, description, active, allergens, may_contain, channels, ${NUTRITION_COLUMNS.join(', ')})
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,${NUTRITION_COLUMNS.map((_, i) => '$' + (i + 9)).join(',')}) RETURNING id, version`,
+          [p.tenantId, b.categoryId, b.name, b.description, b.active, b.allergens, b.mayContain, b.channels, ...nutritionValues(b.nutrition)])).rows[0];
+        await replaceWindows(c, p.tenantId, pr.id, b.availability);
         const variants = [];
         for (const v of b.variants) {
           const r = (await c.query(
@@ -146,6 +169,7 @@ export class CatalogService {
       if (b.allergens !== undefined) set('allergens', b.allergens);
       if (b.mayContain !== undefined) set('may_contain', b.mayContain);
       if (b.nutrition !== undefined) nutritionValues(b.nutrition).forEach((v, i) => set(NUTRITION_COLUMNS[i]!, v));
+      if (b.channels !== undefined) set('channels', b.channels);
       let r;
       try {
         r = (await c.query(
@@ -162,10 +186,13 @@ export class CatalogService {
         if ((await c.query('SELECT 1 FROM products WHERE id = $1', [id])).rowCount) throw new AppError('VERSION_CONFLICT', 409);
         throw notFound();
       }
+      if (b.availability !== undefined) await replaceWindows(c, p.tenantId, id, b.availability);
       await this.bump(c);
       const infoChanged = (['allergens', 'mayContain', 'nutrition'] as const).filter(k => b[k] !== undefined);
       await this.audit.record(c, p.tenantId, this.actor(p), 'PRODUCT_UPDATED', 'product', id, cid, {
         version: r.version, ...(infoChanged.length ? { consumerInfoChanged: infoChanged } : {}),
+        ...(b.channels !== undefined ? { channels: b.channels } : {}),
+        ...(b.availability !== undefined ? { availability: b.availability } : {}),
       });
       return { id, version: r.version };
     });
@@ -227,18 +254,21 @@ export class CatalogService {
          JOIN variants v ON v.tenant_id = pr.tenant_id AND v.product_id = pr.id AND v.active
          JOIN branch_prices bp ON bp.tenant_id = v.tenant_id AND bp.variant_id = v.id AND bp.branch_id = $1
          LEFT JOIN stock_positions sp ON sp.tenant_id = v.tenant_id AND sp.variant_id = v.id AND sp.branch_id = $1
-         WHERE pr.active ORDER BY pr.name, v.sku`, [p.branchId])).rows;
-      const products = new Map<string, { id: string; categoryId: string; name: string; description: string; variants: unknown[] } & ReturnType<typeof productInfo>>();
+         WHERE pr.active AND $2 = ANY(pr.channels) ORDER BY pr.name, v.sku`, [p.branchId, p.mode])).rows;
+      // CAT-011: a device only receives products of its channel; time windows travel with the product.
+      const windows = await windowsByProduct(c);
+      const timezone = (await c.query('SELECT timezone FROM branches WHERE id = $1', [p.branchId])).rows[0].timezone as string;
+      const products = new Map<string, { id: string; categoryId: string; name: string; description: string; availability: AvailabilityWindow[]; variants: unknown[] } & ReturnType<typeof productInfo>>();
       for (const r of rows) {
         let pr = products.get(r.product_id);
         if (!pr) {
-          pr = { id: r.product_id, categoryId: r.category_id, name: r.product_name, description: r.description, ...productInfo(r), variants: [] };
+          pr = { id: r.product_id, categoryId: r.category_id, name: r.product_name, description: r.description, ...productInfo(r), availability: windows.get(r.product_id) ?? [], variants: [] };
           products.set(r.product_id, pr);
         }
         pr.variants.push({ id: r.id, sku: r.sku, barcode: r.barcode, name: r.name, priceMinor: r.amount_minor, available: Number(r.available) });
       }
       return {
-        tenantId: p.tenantId, branchId: p.branchId, version: Number(version), issuedAt: new Date().toISOString(),
+        tenantId: p.tenantId, branchId: p.branchId, version: Number(version), issuedAt: new Date().toISOString(), timezone,
         categories: categories.map(x => ({ id: x.id, name: x.name, sortOrder: x.sort_order })),
         products: [...products.values()],
       };

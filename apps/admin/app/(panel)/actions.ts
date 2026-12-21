@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import type { ActionResult } from '@/components/ActionForm';
 import { api, describe } from '@/lib/api';
-import { ALLERGENS, NUTRIENTS, parseMoney, parseNutrient, parsePercentBp } from '@/lib/format';
+import { ALLERGENS, NUTRIENTS, WEEKDAYS, parseClock, parseMoney, parseNutrient, parsePercentBp } from '@/lib/format';
 
 /**
  * Panel mutations. The panel only forwards intent; tenant, role and object ownership are
@@ -69,6 +69,31 @@ export async function updateProductInfo(_: ActionResult | null, d: FormData) {
       expectedVersion: Number(s(d, 'version')), allergens, mayContain, nutrition: informed ? { portion, ...values } : null,
     });
     return 'Informações ao consumidor salvas. Os terminais recebem no próximo catálogo.';
+  });
+}
+
+/** CAT-011: channels and weekly hours (branch local time) of one product. */
+export async function updateProductAvailability(_: ActionResult | null, d: FormData) {
+  const id = s(d, 'id');
+  const channels = (['KIOSK', 'PDV'] as const).filter(ch => d.get(`ch_${ch}`) === 'on');
+  if (!channels.length) return { ok: false, message: 'Escolha ao menos um canal (totem ou caixa).' };
+  const availability: { weekday: number; startMinute: number; endMinute: number }[] = [];
+  if (s(d, 'mode') === 'RESTRICTED') {
+    for (let day = 0; day < 7; day++) {
+      const from = s(d, `from_${day}`), to = s(d, `to_${day}`);
+      if (!from && !to) continue;
+      const start = parseClock(from), end = parseClock(to, true);
+      if (start === null || end === null) return { ok: false, message: `${WEEKDAYS[day]}: informe início e fim (HH:MM).` };
+      if (end <= start) {
+        return { ok: false, message: `${WEEKDAYS[day]}: o fim deve ser depois do início. Para passar da meia-noite, use até 00:00 e continue no dia seguinte.` };
+      }
+      availability.push({ weekday: day, startMinute: start, endMinute: end });
+    }
+    if (!availability.length) return { ok: false, message: 'Informe ao menos um dia com horário, ou escolha "Sempre disponível".' };
+  }
+  return run(`/catalog/${id}`, async () => {
+    await api('PATCH', `/v1/admin/products/${encodeURIComponent(id)}`, { expectedVersion: Number(s(d, 'version')), channels, availability });
+    return 'Disponibilidade salva. O servidor passa a aplicar agora; os terminais exibem no próximo catálogo.';
   });
 }
 
