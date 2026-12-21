@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string",
+      "pattern": "^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$"
+    },
+    "platform": {
+      "type": "string",
+      "enum": [
+        "WINDOWS",
+        "ANDROID"
+      ]
+    },
+    "appVersion": {
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^\\d+\\.\\d+\\.\\d+([+-][A-Za-z0-9.]+)?$"
+    }
+  },
+  "required": [
+    "code",
+    "platform",
+    "appVersion"
+  ],
+  "additionalProperties": false
+}

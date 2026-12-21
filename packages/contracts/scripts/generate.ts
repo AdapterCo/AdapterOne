@@ -1,0 +1,117 @@
+/**
+ * Generates packages/contracts/openapi/openapi.json and json-schema/*.json
+ * from the zod contracts. Output is deterministic and committed so that
+ * clients that cannot import TypeScript (Flutter) can consume it.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+import * as C from '../src/index.js';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const schemas: Record<string, z.ZodType> = {
+  ApiError: C.ApiError, AdminLoginRequest: C.AdminLoginRequest, AdminLoginResponse: C.AdminLoginResponse,
+  AdminMfaVerifyRequest: C.AdminMfaVerifyRequest, AdminSession: C.AdminSession, SelectTenantRequest: C.SelectTenantRequest,
+  BranchCreateRequest: C.BranchCreateRequest, Branch: C.Branch,
+  EnrollmentCodeCreateRequest: C.EnrollmentCodeCreateRequest, EnrollmentCodeResponse: C.EnrollmentCodeResponse,
+  DeviceEnrollRequest: C.DeviceEnrollRequest, DeviceEnrollResponse: C.DeviceEnrollResponse,
+  DeviceTokenRequest: C.DeviceTokenRequest, DeviceToken: C.DeviceToken, DeviceConfig: C.DeviceConfig, Device: C.Device,
+  DeviceHeartbeatRequest: C.DeviceHeartbeatRequest, OperatorCreateRequest: C.OperatorCreateRequest,
+  OperatorSignInRequest: C.OperatorSignInRequest, OperatorSession: C.OperatorSession,
+  CategoryUpsert: C.CategoryUpsert, ProductCreateRequest: C.ProductCreateRequest, ProductUpdateRequest: C.ProductUpdateRequest,
+  PriceSetRequest: C.PriceSetRequest, StockAdjustRequest: C.StockAdjustRequest, CatalogPayload: C.CatalogPayload,
+  SignedCatalog: C.SignedCatalog, QuoteRequest: C.QuoteRequest, Quote: C.Quote, OrderCreateRequest: C.OrderCreateRequest,
+  Order: C.Order, Payment: C.Payment, PaymentIntentRequest: C.PaymentIntentRequest, AuditEvent: C.AuditEvent,
+  Shift: C.Shift,
+};
+
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+const json = (name: string) => ({ content: { 'application/json': { schema: ref(name) } } });
+const errors = {
+  '400': { description: 'Validation failed', ...json('ApiError') },
+  '401': { description: 'Unauthenticated', ...json('ApiError') },
+  '403': { description: 'Forbidden', ...json('ApiError') },
+  '404': { description: 'Not found (also returned for objects of another tenant)', ...json('ApiError') },
+  '409': { description: 'State or idempotency conflict', ...json('ApiError') },
+  '429': { description: 'Rate limited', ...json('ApiError') },
+};
+const idem = { name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', pattern: '^[A-Za-z0-9_-]{16,128}$' } };
+const operatorHeader = { name: 'X-Operator-Token', in: 'header', required: false, schema: { type: 'string' }, description: 'Required for PDV devices.' };
+type Op = { summary: string; security: string; body?: string; ok: string | null; status?: string; params?: object[] };
+const op = (o: Op) => ({
+  summary: o.summary,
+  security: o.security === 'none' ? [] : [{ [o.security]: [] }],
+  ...(o.params ? { parameters: o.params } : {}),
+  ...(o.body ? { requestBody: { required: true, ...json(o.body) } } : {}),
+  responses: { [o.status ?? '200']: o.ok ? { description: 'OK', ...json(o.ok) } : { description: 'OK' }, ...errors },
+});
+const idParam = (name = 'id') => ({ name, in: 'path', required: true, schema: { type: 'string', format: 'uuid' } });
+
+const paths = {
+  '/v1/admin/auth/login': { post: op({ summary: 'Password step of admin login (MFA always required next)', security: 'none', body: 'AdminLoginRequest', ok: 'AdminLoginResponse' }) },
+  '/v1/admin/auth/mfa': { post: op({ summary: 'Verify TOTP and obtain session', security: 'none', body: 'AdminMfaVerifyRequest', ok: 'AdminSession' }) },
+  '/v1/admin/auth/tenant': { post: op({ summary: 'Bind session to a tenant the user is a member of', security: 'admin', body: 'SelectTenantRequest', ok: 'AdminSession' }) },
+  '/v1/admin/auth/session': { get: op({ summary: 'Current admin session', security: 'admin', ok: 'AdminSession' }) },
+  '/v1/admin/auth/logout': { post: op({ summary: 'Revoke session', security: 'admin', ok: null }) },
+  '/v1/admin/branches': { get: op({ summary: 'List branches', security: 'admin', ok: 'Branch' }), post: op({ summary: 'Create branch', security: 'admin', body: 'BranchCreateRequest', ok: 'Branch', status: '201' }) },
+  '/v1/admin/devices': { get: op({ summary: 'List devices', security: 'admin', ok: 'Device' }) },
+  '/v1/admin/shifts': { get: op({ summary: 'List POS shifts for operational audit', security: 'admin', ok: 'Shift' }) },
+  '/v1/admin/devices/enrollment-codes': { post: op({ summary: 'Create one-time enrollment code (OWNER/MANAGER)', security: 'admin', body: 'EnrollmentCodeCreateRequest', ok: 'EnrollmentCodeResponse', status: '201' }) },
+  '/v1/admin/devices/{id}/revoke': { post: op({ summary: 'Revoke device credentials immediately', security: 'admin', ok: 'Device', params: [idParam()] }) },
+  '/v1/admin/operators': { post: op({ summary: 'Create PDV operator', security: 'admin', body: 'OperatorCreateRequest', ok: null, status: '201' }) },
+  '/v1/admin/categories': { get: op({ summary: 'List categories', security: 'admin', ok: null }), post: op({ summary: 'Create category', security: 'admin', body: 'CategoryUpsert', ok: null, status: '201' }) },
+  '/v1/admin/products': { get: op({ summary: 'List products with variants, prices and stock', security: 'admin', ok: null }), post: op({ summary: 'Create product with variants', security: 'admin', body: 'ProductCreateRequest', ok: null, status: '201' }) },
+  '/v1/admin/products/{id}': { patch: op({ summary: 'Update product (optimistic version)', security: 'admin', body: 'ProductUpdateRequest', ok: null, params: [idParam()] }) },
+  '/v1/admin/prices': { put: op({ summary: 'Set branch price for variant', security: 'admin', body: 'PriceSetRequest', ok: null }) },
+  '/v1/admin/stock/adjustments': { post: op({ summary: 'Append stock adjustment', security: 'admin', body: 'StockAdjustRequest', ok: null, status: '201' }) },
+  '/v1/admin/orders': { get: op({ summary: 'List orders', security: 'admin', ok: 'Order' }) },
+  '/v1/admin/payments/{id}/query': { post: op({ summary: 'Query provider for an uncertain payment (never forces a result)', security: 'admin', ok: 'Payment', params: [idParam()] }) },
+  '/v1/admin/audit': { get: op({ summary: 'Tenant audit trail', security: 'admin', ok: 'AuditEvent' }) },
+  '/v1/devices/enroll': { post: op({ summary: 'Enroll device with one-time code', security: 'none', body: 'DeviceEnrollRequest', ok: 'DeviceEnrollResponse', status: '201' }) },
+  '/v1/devices/token': { post: op({ summary: 'Exchange device credential for short-lived access token', security: 'none', body: 'DeviceTokenRequest', ok: 'DeviceToken' }) },
+  '/v1/device/config': { get: op({ summary: 'Device configuration', security: 'device', ok: 'DeviceConfig' }) },
+  '/v1/device/heartbeat': { post: op({ summary: 'Device health report', security: 'device', body: 'DeviceHeartbeatRequest', ok: null }) },
+  '/v1/device/operator-sessions': { post: op({ summary: 'PDV operator sign-in', security: 'device', body: 'OperatorSignInRequest', ok: 'OperatorSession', status: '201' }) },
+  '/v1/device/operator-sessions/end': { post: op({ summary: 'End the current PDV operator session', security: 'device', ok: null, params: [operatorHeader] }) },
+  '/v1/device/shift': { get: op({ summary: 'Get the current open shift for this PDV operator', security: 'device', ok: 'Shift', params: [operatorHeader] }) },
+  '/v1/device/shift/open': { post: op({ summary: 'Open or reuse the current PDV shift', security: 'device', ok: 'Shift', status: '201', params: [operatorHeader] }) },
+  '/v1/device/shift/close': { post: op({ summary: 'Close the PDV shift after financial reconciliation', security: 'device', ok: 'Shift', params: [operatorHeader] }) },
+  '/v1/catalog': { get: op({ summary: 'Signed catalog snapshot for the device branch', security: 'device', ok: 'SignedCatalog' }) },
+  '/v1/orders/quote': { post: op({ summary: 'Authoritative price quote', security: 'device', body: 'QuoteRequest', ok: 'Quote', params: [operatorHeader] }) },
+  '/v1/orders': { get: op({ summary: 'Active/recent orders of this device', security: 'device', ok: 'Order', params: [operatorHeader] }), post: op({ summary: 'Create order and reserve stock', security: 'device', body: 'OrderCreateRequest', ok: 'Order', status: '201', params: [idem, operatorHeader] }) },
+  '/v1/orders/{id}': { get: op({ summary: 'Get order of this device', security: 'device', ok: 'Order', params: [idParam(), operatorHeader] }) },
+  '/v1/orders/{id}/cancel': { post: op({ summary: 'Cancel unpaid order and release stock', security: 'device', ok: 'Order', params: [idParam(), operatorHeader] }) },
+  '/v1/orders/{id}/acknowledge': { post: op({ summary: 'Confirm paid receipt was displayed', security: 'device', ok: 'Order', params: [idParam(), operatorHeader] }) },
+  '/v1/orders/{id}/payment-intents': { post: op({ summary: 'Start payment attempt', security: 'device', body: 'PaymentIntentRequest', ok: 'Payment', status: '201', params: [idParam(), idem, operatorHeader] }) },
+};
+
+const toSchema = (s: z.ZodType) => {
+  const js = z.toJSONSchema(s, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>;
+  return js;
+};
+const doc = {
+  openapi: '3.1.0',
+    info: { title: 'Adapter One API', version: C.API_VERSION, description: 'Generated from packages/contracts. Do not edit by hand.' },
+  servers: [{ url: 'http://127.0.0.1:3000', description: 'Local development' }],
+  components: {
+    securitySchemes: {
+      admin: { type: 'http', scheme: 'bearer', description: 'Opaque admin session token (MFA verified)' },
+      device: { type: 'http', scheme: 'bearer', description: 'Opaque short-lived device access token' },
+    },
+    schemas: Object.fromEntries(Object.entries(schemas).map(([k, s]) => {
+      const js = toSchema(s);
+      delete js.$schema;
+      return [k, js];
+    })),
+  },
+  paths,
+};
+
+mkdirSync(resolve(root, 'openapi'), { recursive: true });
+mkdirSync(resolve(root, 'json-schema'), { recursive: true });
+writeFileSync(resolve(root, 'openapi/openapi.json'), JSON.stringify(doc, null, 2) + '\n');
+for (const [k, s] of Object.entries(schemas)) {
+  writeFileSync(resolve(root, `json-schema/${k}.json`), JSON.stringify(toSchema(s), null, 2) + '\n');
+}
+console.log(`Generated OpenAPI with ${Object.keys(paths).length} paths and ${Object.keys(schemas).length} schemas.`);

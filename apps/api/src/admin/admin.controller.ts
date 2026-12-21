@@ -1,0 +1,115 @@
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  BranchCreateRequest, CategoryUpsert, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
+  PriceSetRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
+} from '@adapter/contracts';
+import type { FastifyRequest } from 'fastify';
+import { AuditService } from '../audit/audit.service.js';
+import { AdminGuard } from '../auth/guards.js';
+import { Principal, Roles, type TenantAdmin } from '../auth/principal.js';
+import { CatalogService } from '../catalog/catalog.service.js';
+import { parse, uuidParam } from '../common/validation.js';
+import { Db } from '../db/db.js';
+import { DevicesService } from '../devices/devices.service.js';
+import { ShiftService } from '../devices/shift.service.js';
+import { OrdersService } from '../orders/orders.service.js';
+import { PaymentsService } from '../payments/payments.service.js';
+
+/**
+ * Tenant administration. Every route requires an MFA-verified, tenant-bound session.
+ * Authorization is per action (role) and per object (RLS + tenant-scoped queries).
+ * There is deliberately no endpoint that sets a payment or order to paid.
+ */
+@Controller('v1/admin')
+@UseGuards(AdminGuard)
+export class AdminController {
+  constructor(
+    private readonly db: Db,
+    private readonly catalog: CatalogService,
+    private readonly devices: DevicesService,
+    private readonly shifts: ShiftService,
+    private readonly orders: OrdersService,
+    private readonly payments: PaymentsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  @Get('branches') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  branches(@Principal() p: TenantAdmin) { return this.catalog.listBranches(p); }
+
+  @Post('branches') @Roles('OWNER')
+  createBranch(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.catalog.createBranch(p, parse(BranchCreateRequest, b), String(r.id));
+  }
+
+  @Get('devices') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  listDevices(@Principal() p: TenantAdmin) { return this.devices.list(p); }
+
+  @Get('shifts') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  listShifts(@Principal() p: TenantAdmin, @Query('branchId') branchId?: string) {
+    return this.shifts.adminList(p, branchId ? uuidParam(branchId) : undefined);
+  }
+
+  @Post('devices/enrollment-codes') @Roles('OWNER', 'MANAGER')
+  enrollmentCode(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.devices.createEnrollmentCode(p, parse(EnrollmentCodeCreateRequest, b), String(r.id));
+  }
+
+  @Post('devices/:id/revoke') @HttpCode(200) @Roles('OWNER', 'MANAGER')
+  revoke(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
+    return this.devices.revoke(p, uuidParam(id), String(r.id));
+  }
+
+  @Post('operators') @Roles('OWNER', 'MANAGER')
+  createOperator(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.devices.createOperator(p, parse(OperatorCreateRequest, b), String(r.id));
+  }
+
+  @Get('categories') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  categories(@Principal() p: TenantAdmin) { return this.catalog.listCategories(p); }
+
+  @Post('categories') @Roles('OWNER', 'MANAGER')
+  createCategory(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.catalog.createCategory(p, parse(CategoryUpsert, b), String(r.id));
+  }
+
+  @Get('products') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  products(@Principal() p: TenantAdmin) { return this.catalog.listProducts(p); }
+
+  @Post('products') @Roles('OWNER', 'MANAGER')
+  createProduct(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.catalog.createProduct(p, parse(ProductCreateRequest, b), String(r.id));
+  }
+
+  @Patch('products/:id') @Roles('OWNER', 'MANAGER')
+  updateProduct(@Principal() p: TenantAdmin, @Param('id') id: string, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.catalog.updateProduct(p, uuidParam(id), parse(ProductUpdateRequest, b), String(r.id));
+  }
+
+  @Put('prices') @Roles('OWNER', 'MANAGER')
+  setPrice(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.catalog.setPrice(p, parse(PriceSetRequest, b), String(r.id));
+  }
+
+  @Post('stock/adjustments') @Roles('OWNER', 'MANAGER')
+  adjustStock(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.catalog.adjustStock(p, parse(StockAdjustRequest, b), String(r.id));
+  }
+
+  @Get('orders') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  listOrders(@Principal() p: TenantAdmin, @Query('status') status?: string) {
+    return this.orders.adminList(p, status ? parse(OrderStatus, status) : undefined);
+  }
+
+  @Post('payments/:id/query') @HttpCode(200) @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  queryPayment(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
+    return this.payments.query(p, uuidParam(id), String(r.id));
+  }
+
+  @Get('incidents') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  incidents(@Principal() p: TenantAdmin) { return this.payments.incidents(p); }
+
+  @Get('audit') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  auditTrail(@Principal() p: TenantAdmin) {
+    return this.db.tx({ tenantId: p.tenantId }, c => this.audit.list(c, 200));
+  }
+}

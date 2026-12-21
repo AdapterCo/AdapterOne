@@ -1,0 +1,56 @@
+import Link from 'next/link';
+import { api } from '@/lib/api';
+import { Badge, money, ORDER_STATUS, PAYMENT_STATUS, when } from '@/lib/format';
+
+const FILTERS = ['', 'AWAITING_PAYMENT', 'PAYMENT_PENDING', 'PAYMENT_UNKNOWN', 'PAID', 'CANCELLED'];
+
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+  const { status = '' } = await searchParams;
+  const valid = FILTERS.includes(status) ? status : '';
+  const orders = await api<any[]>('GET', `/v1/admin/orders${valid ? `?status=${valid}` : ''}`);
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <div className="eyebrow">Vendas</div>
+          <h1>Pedidos</h1>
+          <p>Preço e itens são o snapshot gravado pelo servidor no momento do pedido.</p>
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
+        {FILTERS.map(f => (
+          <Link key={f || 'all'} href={f ? `/orders?status=${f}` : '/orders'} className={`badge ${f === valid ? 'ok' : ''}`}>
+            {f ? ORDER_STATUS[f]?.[0] : 'Todos'}
+          </Link>
+        ))}
+      </div>
+      <div className="card">
+        <table>
+          <thead><tr><th>Senha</th><th>Itens</th><th>Status</th><th>Pagamentos</th><th className="num">Total</th><th>Criado</th></tr></thead>
+          <tbody>
+            {orders.map(o => (
+              <tr key={o.id}>
+                <td className="num"><b>{o.serviceNumber}</b><div className="muted" style={{ fontSize: 12 }}>{o.businessDate}</div></td>
+                <td>{o.items.map((i: any) => <div key={i.variantId}>{i.quantity}× {i.name} <span className="muted">{money(i.unitPriceMinor)}</span></div>)}</td>
+                <td><Badge map={ORDER_STATUS} value={o.status} /></td>
+                <td>
+                  {o.payments.length === 0 && <span className="muted">—</span>}
+                  {o.payments.map((p: any) => (
+                    <div key={p.id} style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 3 }}>
+                      <Badge map={PAYMENT_STATUS} value={p.status} />
+                      <span className="muted">{p.method}</span>
+                      {p.simulated && <span className="badge sim">simulado</span>}
+                    </div>
+                  ))}
+                </td>
+                <td className="num">{money(o.totalMinor)}</td>
+                <td>{when(o.createdAt)}</td>
+              </tr>
+            ))}
+            {orders.length === 0 && <tr><td colSpan={6} className="empty">Nenhum pedido neste filtro.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

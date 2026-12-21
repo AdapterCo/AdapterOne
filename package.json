@@ -1,0 +1,20 @@
+{
+  "name": "adapter-one",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.13.1",
+  "engines": { "node": ">=24.0.0" },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "pnpm run test:foundation && pnpm -r --workspace-concurrency=1 --if-present test",
+    "test:foundation": "node --test tests/*.test.mjs",
+    "build": "pnpm -r --if-present build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "contracts:generate": "pnpm --filter @adapter/contracts generate",
+    "dev:db": "pnpm --filter @adapter/api dev:db",
+    "dev:api": "pnpm --filter @adapter/api dev",
+    "dev:admin": "pnpm --filter @adapter/admin dev",
+    "test:e2e": "pnpm --filter @adapter/api test:e2e"
+  }
+}

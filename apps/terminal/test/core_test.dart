@@ -1,0 +1,152 @@
+import 'dart:convert';
+
+import 'package:adapter_one_terminal/src/core/api.dart';
+import 'package:adapter_one_terminal/src/core/cart.dart';
+import 'package:adapter_one_terminal/src/core/catalog.dart';
+import 'package:adapter_one_terminal/src/core/money.dart';
+import 'package:adapter_one_terminal/src/app_state.dart';
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+String _payload({int price = 2290, int available = 3}) => jsonEncode({
+      'tenantId': '00000000-0000-4000-8000-000000000001',
+      'branchId': '00000000-0000-4000-8000-000000000002',
+      'version': 4,
+      'issuedAt': '2026-12-20T12:00:00.000Z',
+      'categories': [
+        {'id': 'c1', 'name': 'Lanches', 'sortOrder': 0},
+      ],
+      'products': [
+        {
+          'id': 'p1',
+          'categoryId': 'c1',
+          'name': 'Classic Burger',
+          'description': 'Teste',
+          'variants': [
+            {'id': 'v1', 'sku': 'BURGER', 'barcode': '78910001', 'name': 'Classic Burger', 'priceMinor': price, 'available': available},
+          ],
+        },
+      ],
+    });
+
+void main() {
+  test('device config preserves server-bound peripheral states', () {
+    final config = DeviceConfig({
+      'deviceId': '00000000-0000-4000-8000-000000000001',
+      'tenantName': 'Empresa',
+      'branchName': 'Centro',
+      'mode': 'KIOSK',
+      'paymentMethods': <String>['PIX'],
+      'simulation': false,
+      'catalogPublicKey': 'key',
+      'peripherals': [
+        {'kind': 'PIN_PAD', 'status': 'NOT_CONFIGURED', 'detail': 'Aguardando homologação'},
+      ],
+    });
+    expect(config.isPdv, false);
+    expect(config.peripherals.single['kind'], 'PIN_PAD');
+    expect(config.peripherals.single['status'], 'NOT_CONFIGURED');
+  });
+
+  test('catalog search matches product, variant, SKU and barcode with category filter', () {
+    final c = Catalog.fromPayload(_payload());
+    expect(searchCatalog(c.products, query: 'classic').length, 1);
+    expect(searchCatalog(c.products, query: 'burger').length, 1);
+    expect(searchCatalog(c.products, query: '78910001').length, 1);
+    expect(searchCatalog(c.products, query: 'missing'), isEmpty);
+    expect(searchCatalog(c.products, query: 'classic', categoryId: 'other'), isEmpty);
+  });
+
+  test('BRL formatting from integer centavos', () {
+    expect(formatBrl(2290), 'R\$ 22,90');
+    expect(formatBrl(5), 'R\$ 0,05');
+    expect(formatBrl(123456789), 'R\$ 1.234.567,89');
+    expect(formatBrl(-690), '-R\$ 6,90');
+  });
+
+  group('signed catalog', () {
+    late SimpleKeyPair kp;
+    late String pub;
+    setUp(() async {
+      kp = await Ed25519().newKeyPair();
+      pub = base64Encode((await kp.extractPublicKey()).bytes);
+    });
+    Future<Map<String, dynamic>> sign(String payload) async {
+      final sig = await Ed25519().sign(utf8.encode(payload), keyPair: kp);
+      return {'payload': payload, 'signature': base64Encode(sig.bytes), 'keyId': 'k'};
+    }
+
+    test('valid signature parses', () async {
+      final c = await CatalogVerifier(pub).verify(await sign(_payload()));
+      expect(c.version, 4);
+      expect(c.products.single.variants.single.priceMinor, 2290);
+      expect(c.byBarcode('78910001')?.id, 'v1');
+      expect(c.byBarcode('burger')?.id, 'v1');
+    });
+
+    test('tampered price is rejected', () async {
+      final signed = await sign(_payload());
+      signed['payload'] = _payload(price: 1);
+      expect(() => CatalogVerifier(pub).verify(signed), throwsA(isA<CatalogSignatureException>()));
+    });
+
+    test('catalog signed by another key is rejected', () async {
+      final other = await Ed25519().newKeyPair();
+      final otherPub = base64Encode((await other.extractPublicKey()).bytes);
+      final signed = await sign(_payload());
+      expect(() => CatalogVerifier(otherPub).verify(signed), throwsA(isA<CatalogSignatureException>()));
+    });
+  });
+
+  test('cart sends only ids and quantities and respects availability', () {
+    final c = Catalog.fromPayload(_payload(available: 2));
+    final v = c.products.single.variants.single;
+    final cart = Cart();
+    expect(cart.add(v, 'Burger'), isTrue);
+    expect(cart.add(v, 'Burger'), isTrue);
+    expect(cart.add(v, 'Burger'), isFalse);
+    expect(cart.estimatedTotalMinor, 4580);
+    expect(cart.toRequestItems(), [
+      {'variantId': 'v1', 'quantity': 2},
+    ]);
+    cart.decrement('v1');
+    cart.decrement('v1');
+    expect(cart.isEmpty, isTrue);
+  });
+
+  group('api client', () {
+    test('renews the device token once on 401 and replays the request with the same idempotency key', () async {
+      final seen = <String>[];
+      final client = MockClient((req) async {
+        seen.add('${req.headers['authorization']}|${req.headers['idempotency-key']}');
+        if (req.headers['authorization'] == 'Bearer old') {
+          return http.Response(jsonEncode({'error': 'UNAUTHENTICATED'}), 401);
+        }
+        return http.Response(jsonEncode({'ok': true}), 200);
+      });
+      final api = ApiClient(client: client, baseUrl: 'http://x')
+        ..token = 'old'
+        ..refresher = () async => 'new';
+      final r = await api.post('/v1/orders', {'items': []}, 'key-123');
+      expect(r['ok'], isTrue);
+      expect(seen, ['Bearer old|key-123', 'Bearer new|key-123']);
+    });
+
+    test('network failure is reported as uncertain, never as a server decision', () async {
+      final api = ApiClient(client: MockClient((_) async => throw http.ClientException('down')), baseUrl: 'http://x');
+      try {
+        await api.post('/v1/orders/1/payment-intents', {'method': 'PIX'}, 'k');
+        fail('should throw');
+      } on ApiException catch (e) {
+        expect(e.uncertain, isTrue);
+      }
+    });
+
+    test('server errors keep their stable code', () async {
+      final api = ApiClient(client: MockClient((_) async => http.Response(jsonEncode({'error': 'PAYMENT_BLOCKED'}), 409)), baseUrl: 'http://x');
+      expect(() => api.post('/x'), throwsA(predicate((e) => e is ApiException && e.code == 'PAYMENT_BLOCKED' && !e.uncertain)));
+    });
+  });
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@adapter/payment-adapters",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": { ".": { "types": "./dist/src/index.d.ts", "default": "./dist/src/index.js" } },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "pnpm run build && node --test \"dist/test/**/*.test.js\""
+  },
+  "devDependencies": { "typescript": "6.0.3", "@types/node": "24.19.5" }
+}

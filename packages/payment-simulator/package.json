@@ -1,0 +1,17 @@
+{
+  "name": "@adapter/payment-simulator",
+  "version": "0.2.0",
+  "private": true,
+  "description": "DEVELOPMENT ONLY payment simulator. Must never be installed in production artifacts.",
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": { ".": { "types": "./dist/src/index.d.ts", "default": "./dist/src/index.js" } },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "pnpm run build && node --test \"dist/test/**/*.test.js\""
+  },
+  "dependencies": { "@adapter/payment-adapters": "workspace:*" },
+  "devDependencies": { "typescript": "6.0.3", "@types/node": "24.19.5" }
+}

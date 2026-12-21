@@ -1,0 +1,208 @@
+# Adapter One — progresso, melhorias e correções
+
+> Documento de handoff entre agentes. Atualizar ao final de cada etapa relevante.
+> Última atualização: 2026-12-20
+
+## Como usar este arquivo
+
+Antes de implementar:
+
+1. Ler `AGENTS.md`, `DOCUMENTO-MESTRE.md`, `BACKLOG.json`, `ATUALIZACAO-ADAPTER-ONE.md`, `INICIAR-CODEX.md` e `docs/01`–`docs/10`.
+2. Ler esta seção de estado e conferir o backlog antes de escolher uma tarefa.
+3. Identificar IDs DMR, fase do roadmap e critérios de aceite envolvidos.
+4. Não marcar requisito como concluído apenas por existir tela, endpoint, migration, mock ou teste unitário.
+5. Ao terminar, registrar arquivos, testes, evidências, limitações, decisões e próximos passos neste documento.
+
+## Estado geral
+
+- Produto oficial: **Adapter One**.
+- Repositório físico: `F:\adapter-totem-v2` (não renomear a pasta física).
+- Natureza atual: fundação local demonstrativa; ainda não é produto comercial homologado.
+- Pagamentos reais: não implementados nem homologados.
+- PayGo e Gertec PPC930: candidatos, dependentes de documentação, contrato, SDK, unattended e homologação.
+- Fiscal, PCI, LGPD e compliance: não declarar conformidade sem evidência externa e avaliação especializada.
+- Git: repositório local foi inicializado em `main`, mas o push foi adiado. O remote solicitado é `https://github.com/AdapterCo/AdapterOne.git`.
+- Diretório legado: `apps/totem` ainda existe por causa de arquivos de build bloqueados; `apps/terminal` é o caminho canônico definido para o Flutter.
+
+## Trabalho concluído nesta etapa
+
+### Auditoria inicial
+
+- Inventariados documentos, apps, packages, migrations e testes existentes.
+- Lidos os documentos normativos e o protótipo frontend em `docs/prototipo-frontend`.
+- Confirmada a existência de 317 requisitos em 41 grupos no DMR/backlog.
+- Confirmada a ausência de `BACKLOG-ADAPTER-ONE-REFERENCIA.json`.
+- Executada a suíte existente antes das alterações: aprovada.
+
+### Identidade Adapter One
+
+- Atualizado o nome do pacote raiz para `adapter-one`.
+- Atualizados títulos e referências principais do README, servidor local e HTML demonstrativo.
+- Atualizado o metadata do Next.js para `One Manager · Adapter One`.
+- Atualizados rótulos administrativos de dispositivo para `One POS` e `One Kiosk`.
+- Atualizados contrato OpenAPI e URI de MFA para Adapter One.
+- Atualizado comentário/schema inicial da API.
+- Flutter canônico em `apps/terminal` recebeu nome `adapter_one_terminal`, título Adapter One e README correspondente.
+- Criado ADR `docs/adr/0006-migracao-identidade-adapter-one.md`.
+- Criado `packages/design-tokens.json` com tokens semânticos do Design System e alinhada a base CSS do One Manager, mantendo aliases temporários para evitar regressões visuais.
+- Tema e marca do Flutter em `apps/terminal` alinhados aos mesmos tokens, com aliases temporários para migração incremental dos widgets.
+- Rótulos de operação atualizados para One POS e One Kiosk no Manager e no terminal.
+- Removidas referências legadas em scripts de desenvolvimento, fixtures de teste e label Android; identificadores nativos Android/Windows permanecem pendentes de migração controlada.
+- Criado `packages/peripheral-adapters` com contratos seguros para Pin Pad, impressora e scanner; adapters permanecem `NOT_CONFIGURED` até documentação/SDK/homologação oficial.
+- API passou a expor no endpoint `/health` capacidades e health sanitizados dos três periféricos pendentes, sem ativar drivers ou protocolos.
+- Adicionado teste de aceite que impede adapters não homologados de anunciar funções ou estado `READY`.
+- Configuração autoritativa do dispositivo agora inclui o estado dos periféricos pendentes; o terminal exibe aviso explícito sem tentar inicializar hardware.
+- One Manager `/devices` agora exibe health da API e cards de Pin Pad, impressora e scanner, distinguindo `Pronto` de `Não configurado`.
+- One Manager `/devices` ganhou estados de loading com skeleton e erro recuperável, sem executar ações quando a API falha.
+- Criado `StatusBadge` reutilizável no Manager; estados de incidentes e periféricos agora usam marcador textual além da cor.
+- O helper compartilhado `Badge` foi conectado ao `StatusBadge`; pedidos, pagamentos e dispositivos agora seguem o mesmo padrão acessível.
+- O shell inteiro do One Manager ganhou fallback global de loading e erro recuperável para todas as rotas do painel.
+- Shell do Manager ganhou link de salto para conteúdo principal e foco de teclado no destino.
+- Heartbeat do terminal ampliado com scanner e conectividade; API e Manager persistem/exibem os campos sanitizados.
+- Contratos agora têm teste explícito de heartbeat estrito, rejeitando tenant injetado, estados desconhecidos e contagem inválida de eventos.
+- Cabeçalho do terminal exibe ONLINE/OFFLINE e o checkout bloqueia explicitamente quando a sessão está offline.
+- Heartbeat agora alterna o estado local para offline em falha e recupera ONLINE após resposta bem-sucedida, atualizando a UI e o bloqueio de checkout.
+- One Manager ganhou páginas globais de 404 e erro fatal com retorno seguro, sem mensagens genéricas ou confirmação financeira implícita.
+- Criado teste de aceite do endpoint de health, verificando a lista de periféricos pendentes e ausência de payload bruto de drivers.
+- `StatusBadge` agora usa `role=status` e o health da API usa `aria-live=polite` para comunicar mudanças sem depender da cor.
+- Marca do One Manager atualizada para a assinatura `a.` em tile verde-lima e nome Adapter One, conforme `docs/05-frontend.md`.
+- Marca Flutter do terminal também usa a assinatura `a.` e os tokens oficiais, mantendo Manager, POS e Kiosk consistentes.
+- Catálogo e controles do carrinho no terminal receberam Semantics com preço, disponibilidade e ação anunciados para acessibilidade.
+- O teste Flutter cobre o parsing da configuração autoritativa de periféricos, preservando status pendente recebido da API.
+- CSS global do Manager agora aplica foco visível, alvos mínimos de 44px, touch seguro e `prefers-reduced-motion`.
+- Banners offline e mensagens de erro/estado financeiro no terminal usam regiões vivas para anunciar alterações críticas a leitores de tela.
+- `ActionForm`/`Submit` do Manager anunciam submissão, desabilitam duplo envio e expõem `aria-disabled` durante ações de login/MFA e operações administrativas.
+- Terminal ganhou controle de aumento/redução de texto, aplicando escala acessível sem alterar autoridade de preço, pedido ou pagamento.
+- Implementada busca real de produtos no POS/Kiosk por nome, descrição, SKU e código de barras, filtrada sobre o catálogo assinado em memória.
+- Estado vazio da busca agora informa o termo pesquisado e oferece limpeza imediata do filtro.
+- Regra de busca foi extraída para `searchCatalog`, compartilhável e coberta por teste de domínio.
+- Implementada base real de turnos POS no backend: migration, abertura idempotente por dispositivo, consulta e fechamento vinculados a operador/filial/dispositivo.
+- One POS agora consulta o turno após login e oferece abrir/fechar turno explicitamente no cabeçalho, sem abertura automática.
+- Formalizada a decisão de offline seguro em `docs/adr/0007-offline-e-pagamento-seguro.md`.
+
+### Validação executada
+
+- Fundação Node: **11/11 aprovados**.
+- Contracts: **4/4 aprovados**.
+- Payment adapters: **5/5 aprovados**.
+- Payment simulator: **3/3 aprovados**.
+- API: **31/31 aprovados**.
+- Build do Next.js/One Manager: **aprovado**.
+- OpenAPI regenerado: **30 paths e 34 schemas**.
+
+## Correções e riscos conhecidos
+
+1. `apps/totem` e `apps/terminal` coexistem temporariamente. Não apagar recursivamente sem confirmar os arquivos bloqueados e o impacto nos artefatos Flutter.
+2. A cópia de build Flutter contém referências históricas `adapter_totem`; artefatos gerados não são fonte de produto e devem ser regenerados quando a migração nativa for executada.
+3. Ainda existem referências legadas em documentação, scripts de desenvolvimento, testes, identificadores Android/Windows e textos internos. Fazer migração controlada, preservando compatibilidade e executando Flutter analyze/test.
+4. O backlog permanece com status documental inicial; nenhuma exigência comercial deve ser marcada `CONCLUIDO` sem aceite da plataforma prevista.
+5. O push Git foi bloqueado porque `.adapter-one-update-backups/` não estava no `.gitignore`. Agora está ignorado; o repositório ainda não tem commits.
+6. **Migrations aplicadas são imutáveis.** Nunca editar `apps/api/migrations/000N_*.sql` já aplicada (nem comentários/renomeações): o runner recusa iniciar com checksum diferente. Mudanças vão em nova migration, e o hash dela entra em `apps/api/test/migrations.test.ts`.
+7. Ficaram dois clusters PostgreSQL de teste órfãos (pastas temporárias `adapter-pg-*`, criados às 19:55 e 19:59) de execuções anteriores; podem ser encerrados manualmente.
+
+## Próxima sequência recomendada
+
+### F2 — fundação comercial
+
+1. Consolidar `apps/terminal` e remover dependência operacional de `apps/totem` após validar build Flutter.
+2. Criar tokens compartilhados do Design System conforme `docs/05-frontend.md` para Next.js e Flutter.
+3. Evoluir One Manager com shell, loading/error/empty states, permissões visuais e rotas previstas.
+4. Completar rastreabilidade do backlog para PLAT, TENANT, CAT, USER, DEV, SEC, DATA e INFRA.
+5. Adicionar/validar `packages/peripheral-adapters` sem inventar SDK ou protocolo de fornecedor.
+
+### F3 — POS/Kiosk
+
+1. Migrar as jornadas do protótipo para UI real, sem transportar estado simulado para produção.
+2. Implementar catálogo, carrinho, preço autoritativo, suspensão/recuperação e acessibilidade no Flutter.
+3. Cobrir teclado, touch, orientação, offline seguro e bloqueio de pagamento incerto.
+
+### F4 — pagamentos
+
+1. Manter simulador isolado em desenvolvimento/testes.
+2. Implementar matriz de capacidades e estados financeiros sem aprovação manual.
+3. Bloquear integração PayGo/PPC930 até receber documentação/credenciais/homologação autorizadas.
+
+## Regras para o próximo agente
+
+- Não usar floats para dinheiro; BRL é inteiro em centavos.
+- Não confiar em tenant, preço, status, papel ou conta enviados pelo cliente.
+- Persistir antes do efeito externo; estado incerto bloqueia nova cobrança.
+- Não armazenar PAN, PIN, CVV, trilha ou APDU.
+- Não introduzir ESP32, MQTT, GPIO, relés, sensores ou firmware.
+- Não alterar produção, VPS, domínio, credenciais ou banco externo.
+- Usar simuladores apenas em desenvolvimento/testes e nunca alegar homologação.
+- Executar testes após cada alteração relevante e registrar o resultado aqui.
+
+## Registro de etapas
+
+| Data | Agente | Etapa | IDs/fase | Arquivos/artefatos | Testes/evidência | Status |
+|---|---|---|---|---|---|---|
+| 2026-12-20 | Codex | Auditoria e identidade Adapter One | F2; PLAT-007, PLAT-008 | README, package, servidor, Manager, contratos, Flutter, ADR-0006 | `pnpm test`; `pnpm contracts:generate`; `pnpm --filter @adapter/admin build` | Implementado localmente; aceite comercial pendente |
+| 2026-12-20 | Codex | Tokens do Design System no One Manager | F2; PLAT-007, PLAT-008 | `packages/design-tokens.json`, `apps/admin/app/globals.css` | `pnpm --filter @adapter/admin build` aprovado | Implementado localmente; aceite visual pendente |
+| 2026-12-20 | Codex | Tokens no terminal Flutter | F2; PLAT-007, PLAT-008 | `apps/terminal/lib/src/theme.dart`, widgets e teste | `flutter analyze` sem issues; `flutter test` 9/9 aprovados | Implementado localmente; aceite visual pendente |
+| 2026-12-20 | Codex | Nomenclatura operacional nas telas | F2/F3; PLAT-004, PLAT-007 | Manager devices, terminal widgets/operator | Validação textual; Flutter test será repetido no fechamento da etapa | Implementado localmente |
+| 2026-12-20 | Codex | Varredura de referências legadas | F2; PLAT-007, PLAT-008 | scripts, testes e Android label | `flutter analyze`; `flutter test` 9/9 | Parcial: identificadores nativos aguardam migração controlada |
+| 2026-12-20 | Codex | Validação integrada após nomenclatura | F2/F3; PLAT-004, PLAT-007, PLAT-008 | monorepo | Fundação 11/11, contracts 4/4, payment adapters 5/5, simulator 3/3, API 31/31; Flutter 9/9 | Aprovado localmente |
+| 2026-12-20 | Codex | Fundação de adapters de periféricos | F2; DEV/PERIF | `packages/peripheral-adapters` | Build e testes 3/3 aprovados; package permanece sem SDK/protocolo inventado | Implementado localmente; integração externa bloqueada |
+| 2026-12-20 | Codex | Health de periféricos na API | F2; DEV/PERIF, SEC | API `/health` e dependência workspace | API build aprovado; testes 31/31 aprovados | Implementado localmente; integração externa bloqueada |
+| 2026-12-20 | Codex | Gate de hardware não homologado | F2; DEV/PERIF, SEC | teste de aceite dos adapters | Package peripheral-adapters: 4/4 aprovados | Implementado localmente |
+| 2026-12-20 | Codex | Estado de periféricos no terminal | F2/F3; DEV/PERIF, OFF | API device config, `AppState`, `SaleScreen` | API build aprovado; `flutter analyze` sem issues; `flutter test` 9/9 | Implementado localmente; hardware permanece não configurado |
+| 2026-12-20 | Codex | Observabilidade de periféricos no Manager | F2; DEV/PERIF, SEC | `apps/admin/app/(panel)/devices/page.tsx` | `pnpm --filter @adapter/admin build` aprovado | Implementado localmente; aceite visual pendente |
+| 2026-12-20 | Codex | Estados de loading e erro em dispositivos | F2; PLAT/SEC | `loading.tsx`, `error.tsx`, CSS | Build Manager aprovado; suíte monorepo aprovada: fundação 11/11, contracts 4/4, payment 5/5, peripherals 4/4, simulator 3/3, API 31/31 | Implementado localmente |
+| 2026-12-20 | Codex | Badge de status acessível | F2; SEC/PLAT | `components/StatusBadge.tsx`, incidents/devices | `pnpm --filter @adapter/admin build` aprovado | Implementado localmente; aceite visual pendente |
+| 2026-12-20 | Codex | Padronização global de status | F2; SEC/PLAT | `lib/format.tsx`, orders/payments/devices | `pnpm --filter @adapter/admin build` aprovado | Implementado localmente |
+| 2026-12-20 | Codex | Fallback global do One Manager | F2; PLAT/SEC | `app/(panel)/loading.tsx`, `error.tsx`, CSS | `pnpm --filter @adapter/admin build` aprovado | Implementado localmente |
+| 2026-12-20 | Codex | Skip navigation do Manager | F2; SEC/PLAT | `app/(panel)/layout.tsx`, CSS | `pnpm --filter @adapter/admin build` aprovado | Implementado localmente |
+| 2026-12-20 | Codex | Heartbeat completo do terminal | F2/F3; DEV, OFF, SEC | contracts, API, Flutter, Manager | Contracts regenerated; API build, Manager build, Flutter analyze and Flutter tests 9/9 approved | Implementado localmente |
+| 2026-12-20 | Codex | Regressão após heartbeat | F2/F3 | monorepo | Fundação 11/11, contracts 4/4, payment 5/5, peripherals 4/4, simulator 3/3, API 31/31 | Aprovado |
+| 2026-12-20 | Codex | Teste de contrato do heartbeat | F2/F3; DEV, SEC | `packages/contracts/test/contracts.test.ts` | Contracts 5/5 aprovados; OpenAPI regenerado; `pnpm build` aprovado | Implementado localmente |
+| 2026-12-20 | Codex | Bloqueio seguro de checkout offline | F3; OFF, KEND-007, PAY-008 | `sale_screen.dart`, `checkout.dart` | `flutter analyze` sem issues; `flutter test` 9/9 aprovados | Implementado localmente |
+| 2026-12-20 | Codex | Recuperação de conectividade | F3; OFF, DEV | `AppState._heartbeat` | `flutter analyze` sem issues; `flutter test` 9/9 aprovados | Implementado localmente |
+| 2026-12-20 | Codex | Erros globais do Manager | F2; PLAT/SEC | `not-found.tsx`, `global-error.tsx`, CSS | `pnpm --filter @adapter/admin build` aprovado | Implementado localmente |
+| 2026-12-20 | Codex | Teste de health seguro | F2; DEV/PERIF/SEC | `apps/api/test/health.test.ts` | API tests **32/32 aprovados** | Implementado localmente |
+| 2026-12-20 | Codex | Anúncio acessível de status | F2; SEC/PLAT | `StatusBadge`, devices health | `pnpm --filter @adapter/admin build` aprovado | Implementado localmente |
+| 2026-12-20 | Codex | Assinatura visual Adapter One | F2; PLAT-007 | `components/Brand.tsx` | `pnpm --filter @adapter/admin build` aprovado | Implementado localmente; aceite visual pendente |
+| 2026-12-20 | Codex | Assinatura visual no Flutter | F2/F3; PLAT-007 | `apps/terminal/lib/src/ui/widgets.dart` | `flutter analyze` sem issues; `flutter test` 9/9 aprovados | Implementado localmente; aceite visual pendente |
+| 2026-12-20 | Codex | Semântica acessível no catálogo/carrinho | F3; KUI-005, KUI-009, KSEL-001/002 | `sale_screen.dart` | `flutter analyze` sem issues; `flutter test` 9/9 aprovados após correção | Implementado localmente |
+| 2026-12-20 | Codex | Teste de configuração de periféricos no terminal | F2/F3; DEV/PERIF | `apps/terminal/test/core_test.dart` | `flutter analyze` sem issues; `flutter test` 10/10 aprovados | Implementado localmente |
+| 2026-12-20 | Codex | Acessibilidade global do Manager | F2; SEC/PLAT | `apps/admin/app/globals.css` | `pnpm --filter @adapter/admin build` aprovado | Implementado localmente |
+| 2026-12-20 | Codex | Alertas acessíveis no terminal | F3; KUI-005, KEND-007, PAY-008 | `sale_screen.dart`, `widgets.dart` | `flutter analyze` sem issues; `flutter test` 10/10 aprovados | Implementado localmente |
+| 2026-12-20 | Codex | Submissão segura em formulários Manager | F2; SEC/PLAT | `components/ActionForm.tsx` | `pnpm --filter @adapter/admin build` aprovado | Implementado localmente |
+| 2026-12-20 | Codex | Modo de texto ampliado no terminal | F3; KUI-005, KUI-009 | `sale_screen.dart` | `flutter analyze` sem issues; `flutter test` 10/10 aprovados | Implementado localmente; aceite visual pendente |
+| 2026-12-20 | Codex | Busca de produtos POS/Kiosk | F3; KUI-006, POS-003 | `sale_screen.dart` | `flutter analyze` sem issues; `flutter test` 10/10 aprovados | Implementado localmente; aceite visual pendente |
+| 2026-12-20 | Codex | Estado vazio da busca | F3; KUI-006 | `sale_screen.dart` | `flutter analyze` sem issues; `flutter test` 10/10 aprovados | Implementado localmente |
+| 2026-12-20 | Codex | Domínio de busca de catálogo | F3; KUI-006, POS-003 | `core/catalog.dart`, `core_test.dart` | `flutter analyze` sem issues; `flutter test` 11/11 aprovados | Implementado localmente |
+| 2026-12-20 | Codex | Ciclo de turno One POS | F3; POS-001/002, SHIFT-001 | migration 0003, ShiftService, endpoints device/shift | API build aprovado; suíte API 32/32 aprovada com migration aplicada | Implementado backend; UI/E2E de turno pendentes |
+| 2026-12-20 | Codex | Controles de turno no terminal | F3; POS-002, SHIFT-001 | `AppState`, `SaleScreen` | `flutter analyze` sem issues; `flutter test` 11/11 aprovados | Implementado localmente; E2E físico pendente |
+| 2026-12-20 | Codex | E2E do ciclo de turno | F3; POS-001/002, SHIFT-001 | `apps/api/test/orders.test.ts`, `apps/api/migrations/0003_shifts.sql` | API build aprovado; suíte API 33/33 aprovada, incluindo abertura idempotente, consulta, fechamento e bloqueio de kiosk | Implementado localmente; E2E físico pendente |
+| 2026-12-20 | Codex | Venda PDV exige turno aberto | F3; POS-001/002, SHIFT-001 | `orders.service.ts`, `sale_screen.dart`, contratos e testes E2E | API 33/33 e Flutter 11/11 aprovados; backend e UI bloqueiam checkout sem turno | Implementado localmente |
+| 2026-12-20 | Codex | Pagamento PDV exige turno aberto | F3; POS-001/002, PAY-001 | `payments.service.ts`, `orders.test.ts` | API 33/33 aprovados; pagamento após fechamento é recusado com `SHIFT_REQUIRED` | Implementado localmente |
+| 2026-12-20 | Codex | Fechamento seguro do turno | F3; SHIFT-001, PAY-008 | `shift.service.ts`, `orders.test.ts` | Encerramento recusa pagamentos `PAYMENT_PENDING`/`PAYMENT_UNKNOWN`; teste dedicado incluído; API 34/34 aprovados | Implementado localmente |
+| 2026-12-20 | Codex | Sessão do PDV após fechamento externo | F3; POS-002, PAY-008 | `app_state.dart`, `checkout.dart` | Checkout trata `SHIFT_REQUIRED`, encerra a tela sem verificar/polling indevido; `flutter analyze` sem issues; Flutter 11/11 aprovados | Implementado localmente |
+| 2026-12-20 | Codex | Controles de turno resilientes | F3; POS-002, SEC | `sale_screen.dart` | Botões de abrir/fechar têm estado busy e mensagens de erro; `flutter analyze` sem issues; Flutter 11/11 aprovados | Implementado localmente |
+| 2026-12-20 | Codex | Sincronização de turno no heartbeat | F3; POS-002, DEV | `app_state.dart` | Heartbeat consulta o turno atual, detecta fechamento externo e expira sessão inválida; `flutter analyze` sem issues; Flutter 11/11 aprovados após correção de sintaxe | Implementado localmente |
+| 2026-12-20 | Codex | OpenAPI do ciclo de turno | F2/F3; API, SHIFT-001 | `packages/contracts/scripts/generate.ts`, OpenAPI e JSON Schema gerados | 34 paths e 35 schemas gerados; contratos 5/5 aprovados | Implementado localmente |
+| 2026-12-20 | Codex | Testes de contrato do turno | F2/F3; SHIFT-001, PAY-008 | `packages/contracts/test/contracts.test.ts` | Schema `Shift` e erro `SHIFT_REQUIRED` cobertos; contratos 6/6 aprovados | Implementado localmente |
+| 2026-12-20 | Codex | Auditoria administrativa de turnos | F2/F3; SHIFT-001, SEC | `admin.controller.ts`, `shift.service.ts`, OpenAPI, `orders.test.ts` | `GET /v1/admin/shifts` com RBAC e filtro opcional por filial; API 34/34 aprovados | Implementado localmente |
+| 2026-12-20 | Codex | Tela de auditoria de turnos no Manager | F2/F3; SHIFT-001, PLAT | `apps/admin/app/(panel)/shifts/page.tsx`, `components/Nav.tsx` | Interface consome endpoint real, mostra estados e vazio; build do Manager será validado nesta etapa | Implementado localmente |
+| 2026-12-20 | Codex | Filtro de turnos por filial | F2/F3; SHIFT-001, PLAT | `apps/admin/app/(panel)/shifts/page.tsx` | Filtro GET usa `branchId` da API; build do Manager será revalidado nesta etapa | Implementado localmente |
+| 2026-12-20 | Codex | Aceite do filtro de turnos | F2/F3; SHIFT-001, SEC | `apps/api/test/orders.test.ts` | Cobertura de filtro por filial e rejeição de identificador inválido (404); API 34/34 será revalidada nesta etapa | Implementado localmente |
+| 2026-12-20 | Codex | Estado local após fechamento de turno | F3; POS-002, SHIFT-001 | `app_state.dart` | Turnos `CLOSED` não permanecem ativos no terminal; checkout volta a ser bloqueado imediatamente | Implementado localmente |
+| 2026-12-20 | Codex | Não herdar turno entre operadores | F3; SHIFT-001, SEC | `shift.service.ts`, `orders.test.ts` | Novo operador não pode reutilizar silenciosamente turno aberto de outro operador no mesmo PDV; API 35/35 aprovados | Implementado localmente |
+| 2026-12-20 | Codex | Troca segura de operador com turno aberto | F3; SHIFT-001, SEC | `devices.service.ts`, `orders.test.ts` | Nova sessão é recusada antes de revogar a sessão atual quando há turno de outro operador | Implementado localmente |
+| 2026-12-20 | Codex | Logout seguro com turno aberto | F3; SHIFT-001, SEC | `devices.service.ts`, `app_state.dart` | Logout é recusado até o turno ser encerrado; terminal mantém sessão e informa o motivo | Implementado localmente |
+| 2026-12-20 | Codex | Validação de logout com turno aberto | F3; SHIFT-001, SEC | `orders.test.ts` | Logout recusado com `409 CONFLICT`; API 35/35, Flutter analyze sem issues e Flutter 11/11 aprovados | Implementado localmente |
+| 2026-12-20 | Codex | Preservação da sessão durante conflito | F3; SHIFT-001, SEC | `orders.test.ts` | Após troca recusada, operador original fecha o turno com sucesso; API será revalidada nesta etapa | Implementado localmente |
+| 2026-12-20 | Codex | ADR de offline seguro | F3; OFF, KEND, PAY | `docs/adr/0007-offline-e-pagamento-seguro.md` | Revisão documental; testes físicos pendentes | Decisão aceita localmente |
+| 2026-12-20 | Claude | Revisão do trabalho do Codex | F2/F3 | monorepo | Fundação 11/11, contracts 6/6, payment 5/5, peripherals 4/4, simulator 3/3, API 38/38, Flutter 10/10 (corrige registro anterior de 11/11) | Aprovado localmente |
+| 2026-12-20 | Claude | Corrida fechamento de turno × pagamento | F3; SHIFT-001, PAY-008 | `shift.service.ts`, `orders.service.ts`, `payments.service.ts`, `orders.test.ts` | `FOR SHARE`/`FOR UPDATE` no turno; teste concorrente incluído; API 38/38 | Corrigido localmente |
+| 2026-12-20 | Claude | Migration aplicada não pode ser editada | F2; DATA, INFRA | `0001_init.sql` restaurada, `test/migrations.test.ts`, `.gitattributes` | Dev DB voltou a iniciar e aplicou `0003_shifts.sql`; teste de hash congelado | Corrigido localmente |
+| 2026-12-20 | Claude | Layout do terminal em celular | F3; KUI-005, KUI-009 | `sale_screen.dart` (cabeçalho em Wrap), `checkout.dart` (seletor) | Overflow de 84 px e 22 px eliminados; conferido no moto g 20 | Corrigido localmente |
+| 2026-12-20 | Claude | E2E manual em Android físico | F2/F3; KSEL, PAY-008 | APK debug `apps/terminal` | Venda Pix simulada aprovada; pagamento incerto bloqueado até consulta ao provedor e liberado sem nova cobrança | Validado em dispositivo (simulação) |
+
+## Decisões pendentes / bloqueios externos
+
+- Disponibilidade jurídica da marca e domínios: não verificada.
+- Contratação, SDK, documentação e homologação PayGo/Gertec PPC930: bloqueado por dependência externa.
+- Emissor fiscal e regras por segmento/UF: bloqueado por decisão e validação especializada.
+- Publicação no GitHub: aguardando revisão do diretório de backups antes do commit/push.

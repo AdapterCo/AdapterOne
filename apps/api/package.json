@@ -1,0 +1,36 @@
+{
+  "name": "@adapter/api",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/src/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "migrate": "node dist/src/db/migrate-cli.js",
+    "dev:db": "pnpm run build && node dist/scripts/dev-db.js",
+    "dev": "pnpm run build && node --env-file=../../.secrets/api.dev.env dist/src/main.js",
+    "test": "pnpm run build && node dist/scripts/test-with-db.js \"dist/test/**/*.test.js\"",
+    "test:e2e": "pnpm run build && node dist/scripts/test-with-db.js \"dist/test/e2e/*.test.js\""
+  },
+  "dependencies": {
+    "@adapter/contracts": "workspace:*",
+    "@adapter/payment-adapters": "workspace:*",
+    "@adapter/peripheral-adapters": "workspace:*",
+    "@nestjs/common": "12.7.3",
+    "@nestjs/core": "12.7.3",
+    "@nestjs/platform-fastify": "12.7.3",
+    "fastify": "5.12.10",
+    "pg": "8.23.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@adapter/payment-simulator": "workspace:*",
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "embedded-postgres": "18.7.0-beta.19",
+    "typescript": "6.0.3"
+  }
+}

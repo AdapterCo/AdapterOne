@@ -1,0 +1,201 @@
+import { Injectable } from '@nestjs/common';
+import type {
+  BranchCreateRequest, CategoryUpsert, PriceSetRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
+} from '@adapter/contracts';
+import { AuditService } from '../audit/audit.service.js';
+import type { DevicePrincipal, TenantAdmin } from '../auth/principal.js';
+import { AppError, notFound } from '../common/errors.js';
+import { Db, isCheckViolation, isUniqueViolation, type Client } from '../db/db.js';
+import { CatalogSigner } from './catalog-signer.js';
+
+const iso = (d: Date) => d.toISOString();
+
+@Injectable()
+export class CatalogService {
+  constructor(private readonly db: Db, private readonly audit: AuditService, private readonly signer: CatalogSigner) {}
+
+  private ctx(p: TenantAdmin) { return { tenantId: p.tenantId, userId: p.userId }; }
+  private actor(p: TenantAdmin) { return { type: 'USER' as const, id: p.userId }; }
+
+  /** Any change visible on devices bumps the branch catalog version (all branches when tenant-wide). */
+  private async bump(c: Client, branchId?: string) {
+    await c.query(
+      `UPDATE catalog_versions SET version = version + 1, updated_at = now() WHERE ($1::uuid IS NULL OR branch_id = $1)`,
+      [branchId ?? null]);
+  }
+
+  // ---------- branches ----------
+  async listBranches(p: TenantAdmin) {
+    return this.db.tx(this.ctx(p), async c => (await c.query('SELECT * FROM branches ORDER BY name')).rows.map(b => ({
+      id: b.id, name: b.name, code: b.code, timezone: b.timezone, status: b.status, createdAt: iso(b.created_at),
+    })));
+  }
+
+  async createBranch(p: TenantAdmin, b: BranchCreateRequest, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      try {
+        const r = (await c.query(`INSERT INTO branches(tenant_id, name, code, timezone) VALUES ($1,$2,$3,$4) RETURNING *`,
+          [p.tenantId, b.name, b.code, b.timezone])).rows[0];
+        await c.query('INSERT INTO catalog_versions(tenant_id, branch_id) VALUES ($1,$2)', [p.tenantId, r.id]);
+        await this.audit.record(c, p.tenantId, this.actor(p), 'BRANCH_CREATED', 'branch', r.id, cid, { name: b.name });
+        return { id: r.id, name: r.name, code: r.code, timezone: r.timezone, status: r.status, createdAt: iso(r.created_at) };
+      } catch (e) {
+        if (isUniqueViolation(e)) throw new AppError('CONFLICT', 409, 'Branch code already exists');
+        throw e;
+      }
+    });
+  }
+
+  // ---------- categories & products ----------
+  async listCategories(p: TenantAdmin) {
+    return this.db.tx(this.ctx(p), async c => (await c.query('SELECT id, name, sort_order, active FROM categories ORDER BY sort_order, name')).rows
+      .map(x => ({ id: x.id, name: x.name, sortOrder: x.sort_order, active: x.active })));
+  }
+
+  async createCategory(p: TenantAdmin, b: CategoryUpsert, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      try {
+        const r = (await c.query('INSERT INTO categories(tenant_id, name, sort_order, active) VALUES ($1,$2,$3,$4) RETURNING id',
+          [p.tenantId, b.name, b.sortOrder, b.active])).rows[0];
+        await this.bump(c);
+        await this.audit.record(c, p.tenantId, this.actor(p), 'CATEGORY_CREATED', 'category', r.id, cid, { name: b.name });
+        return { id: r.id, ...b };
+      } catch (e) {
+        if (isUniqueViolation(e)) throw new AppError('CONFLICT', 409, 'Category already exists');
+        throw e;
+      }
+    });
+  }
+
+  async listProducts(p: TenantAdmin) {
+    return this.db.tx(this.ctx(p), async c => {
+      const products = (await c.query('SELECT * FROM products ORDER BY name LIMIT 2000')).rows;
+      const variants = (await c.query('SELECT * FROM variants ORDER BY sku')).rows;
+      const prices = (await c.query('SELECT branch_id, variant_id, amount_minor FROM branch_prices')).rows;
+      const stock = (await c.query('SELECT branch_id, variant_id, on_hand, reserved FROM stock_positions')).rows;
+      return products.map(pr => ({
+        id: pr.id, categoryId: pr.category_id, name: pr.name, description: pr.description, active: pr.active,
+        version: pr.version, updatedAt: iso(pr.updated_at),
+        variants: variants.filter(v => v.product_id === pr.id).map(v => ({
+          id: v.id, sku: v.sku, barcode: v.barcode, name: v.name, active: v.active,
+          prices: prices.filter(x => x.variant_id === v.id).map(x => ({ branchId: x.branch_id, amountMinor: x.amount_minor })),
+          stock: stock.filter(x => x.variant_id === v.id).map(x => ({ branchId: x.branch_id, onHand: x.on_hand, reserved: x.reserved })),
+        })),
+      }));
+    });
+  }
+
+  async createProduct(p: TenantAdmin, b: ProductCreateRequest, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      if (!(await c.query('SELECT 1 FROM categories WHERE id = $1', [b.categoryId])).rowCount) throw notFound();
+      try {
+        const pr = (await c.query(
+          'INSERT INTO products(tenant_id, category_id, name, description, active) VALUES ($1,$2,$3,$4,$5) RETURNING id, version',
+          [p.tenantId, b.categoryId, b.name, b.description, b.active])).rows[0];
+        const variants = [];
+        for (const v of b.variants) {
+          const r = (await c.query(
+            'INSERT INTO variants(tenant_id, product_id, sku, barcode, name, active) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
+            [p.tenantId, pr.id, v.sku, v.barcode, v.name, v.active])).rows[0];
+          variants.push({ id: r.id as string, ...v });
+        }
+        await this.bump(c);
+        await this.audit.record(c, p.tenantId, this.actor(p), 'PRODUCT_CREATED', 'product', pr.id, cid, { name: b.name });
+        return { id: pr.id as string, version: pr.version as number, variants };
+      } catch (e) {
+        if (isUniqueViolation(e)) throw new AppError('CONFLICT', 409, 'SKU or barcode already exists');
+        throw e;
+      }
+    });
+  }
+
+  async updateProduct(p: TenantAdmin, id: string, b: ProductUpdateRequest, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      if (b.categoryId && !(await c.query('SELECT 1 FROM categories WHERE id = $1', [b.categoryId])).rowCount) throw notFound();
+      const r = (await c.query(
+        `UPDATE products SET category_id = COALESCE($3, category_id), name = COALESCE($4, name),
+           description = COALESCE($5, description), active = COALESCE($6, active), version = version + 1, updated_at = now()
+         WHERE id = $1 AND version = $2 RETURNING id, version`,
+        [id, b.expectedVersion, b.categoryId ?? null, b.name ?? null, b.description ?? null, b.active ?? null])).rows[0];
+      if (!r) {
+        if ((await c.query('SELECT 1 FROM products WHERE id = $1', [id])).rowCount) throw new AppError('VERSION_CONFLICT', 409);
+        throw notFound();
+      }
+      await this.bump(c);
+      await this.audit.record(c, p.tenantId, this.actor(p), 'PRODUCT_UPDATED', 'product', id, cid, { version: r.version });
+      return { id, version: r.version };
+    });
+  }
+
+  private async ensurePosition(c: Client, tenantId: string, branchId: string, variantId: string) {
+    const ok = (await c.query('SELECT 1 FROM branches WHERE id = $1', [branchId])).rowCount
+      && (await c.query('SELECT 1 FROM variants WHERE id = $1', [variantId])).rowCount;
+    if (!ok) throw notFound();
+    await c.query(
+      `INSERT INTO stock_positions(tenant_id, branch_id, variant_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+      [tenantId, branchId, variantId]);
+  }
+
+  /** Price changes never affect existing orders: items keep their own snapshot. */
+  async setPrice(p: TenantAdmin, b: PriceSetRequest, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      await this.ensurePosition(c, p.tenantId, b.branchId, b.variantId);
+      await c.query(
+        `INSERT INTO branch_prices(tenant_id, branch_id, variant_id, amount_minor, updated_by) VALUES ($1,$2,$3,$4,$5)
+         ON CONFLICT (tenant_id, branch_id, variant_id) DO UPDATE SET amount_minor = EXCLUDED.amount_minor, updated_at = now(), updated_by = EXCLUDED.updated_by`,
+        [p.tenantId, b.branchId, b.variantId, b.amountMinor, p.userId]);
+      await this.bump(c, b.branchId);
+      await this.audit.record(c, p.tenantId, this.actor(p), 'PRICE_SET', 'variant', b.variantId, cid, { branchId: b.branchId, amountMinor: b.amountMinor });
+      return { ok: true };
+    });
+  }
+
+  async adjustStock(p: TenantAdmin, b: StockAdjustRequest, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      await this.ensurePosition(c, p.tenantId, b.branchId, b.variantId);
+      try {
+        const r = (await c.query(
+          `UPDATE stock_positions SET on_hand = on_hand + $3, updated_at = now() WHERE branch_id = $1 AND variant_id = $2 RETURNING on_hand, reserved`,
+          [b.branchId, b.variantId, b.delta])).rows[0];
+        await c.query(
+          `INSERT INTO stock_movements(tenant_id, branch_id, variant_id, kind, quantity, reason, actor_type, actor_id)
+           VALUES ($1,$2,$3,'ADJUSTMENT',$4,$5,'USER',$6)`, [p.tenantId, b.branchId, b.variantId, b.delta, b.reason, p.userId]);
+        await this.audit.record(c, p.tenantId, this.actor(p), 'STOCK_ADJUSTED', 'variant', b.variantId, cid, { branchId: b.branchId, delta: b.delta, reason: b.reason });
+        return { onHand: r.on_hand as number, reserved: r.reserved as number };
+      } catch (e) {
+        if (isCheckViolation(e)) throw new AppError('INSUFFICIENT_STOCK', 409, 'Adjustment would make stock negative or below reserved quantity');
+        throw e;
+      }
+    });
+  }
+
+  // ---------- device snapshot ----------
+  async snapshot(p: DevicePrincipal) {
+    const payload = await this.db.tx({ tenantId: p.tenantId }, async c => {
+      const version = (await c.query('SELECT version FROM catalog_versions WHERE branch_id = $1', [p.branchId])).rows[0]?.version ?? 0;
+      const categories = (await c.query('SELECT id, name, sort_order FROM categories WHERE active ORDER BY sort_order, name')).rows;
+      const rows = (await c.query(
+        `SELECT pr.id AS product_id, pr.category_id, pr.name AS product_name, pr.description,
+                v.id, v.sku, v.barcode, v.name, bp.amount_minor, COALESCE(sp.on_hand - sp.reserved, 0) AS available
+         FROM products pr
+         JOIN categories cat ON cat.tenant_id = pr.tenant_id AND cat.id = pr.category_id AND cat.active
+         JOIN variants v ON v.tenant_id = pr.tenant_id AND v.product_id = pr.id AND v.active
+         JOIN branch_prices bp ON bp.tenant_id = v.tenant_id AND bp.variant_id = v.id AND bp.branch_id = $1
+         LEFT JOIN stock_positions sp ON sp.tenant_id = v.tenant_id AND sp.variant_id = v.id AND sp.branch_id = $1
+         WHERE pr.active ORDER BY pr.name, v.sku`, [p.branchId])).rows;
+      const products = new Map<string, { id: string; categoryId: string; name: string; description: string; variants: unknown[] }>();
+      for (const r of rows) {
+        let pr = products.get(r.product_id);
+        if (!pr) { pr = { id: r.product_id, categoryId: r.category_id, name: r.product_name, description: r.description, variants: [] }; products.set(r.product_id, pr); }
+        pr.variants.push({ id: r.id, sku: r.sku, barcode: r.barcode, name: r.name, priceMinor: r.amount_minor, available: Number(r.available) });
+      }
+      return {
+        tenantId: p.tenantId, branchId: p.branchId, version: Number(version), issuedAt: new Date().toISOString(),
+        categories: categories.map(x => ({ id: x.id, name: x.name, sortOrder: x.sort_order })),
+        products: [...products.values()],
+      };
+    });
+    const json = JSON.stringify(payload);
+    return { payload: json, signature: this.signer.sign(json), keyId: this.signer.keyId };
+  }
+}

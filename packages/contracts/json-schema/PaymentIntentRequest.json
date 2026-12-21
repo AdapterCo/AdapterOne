@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "method": {
+      "type": "string",
+      "enum": [
+        "PIX",
+        "DEBIT",
+        "CREDIT"
+      ]
+    },
+    "simulation": {
+      "type": "object",
+      "properties": {
+        "scenario": {
+          "type": "string",
+          "enum": [
+            "approved",
+            "declined",
+            "unknown",
+            "unknown_then_approved",
+            "unknown_then_declined",
+            "timeout"
+          ]
+        }
+      },
+      "required": [
+        "scenario"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "method"
+  ],
+  "additionalProperties": false
+}

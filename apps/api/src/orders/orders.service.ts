@@ -1,0 +1,272 @@
+import { Injectable } from '@nestjs/common';
+import type { QuoteRequest } from '@adapter/contracts';
+import { AuditService, type Actor } from '../audit/audit.service.js';
+import type { DevicePrincipal, TenantAdmin } from '../auth/principal.js';
+import { sha256 } from '../common/crypto.js';
+import { AppError, notFound } from '../common/errors.js';
+import { Db, isUniqueViolation, type Client } from '../db/db.js';
+import { DevicesService } from '../devices/devices.service.js';
+
+export const OPEN_ORDER_SQL = `(status IN ('AWAITING_PAYMENT','PAYMENT_PENDING','PAYMENT_UNKNOWN') OR (status = 'PAID' AND acknowledged_at IS NULL))`;
+const MAX_TOTAL_MINOR = 100_000_000;
+const MAX_LINE_QTY = 99;
+const RESERVATION_MINUTES = 15;
+
+interface PricedLine { variantId: string; sku: string; name: string; quantity: number; unitPriceMinor: number; subtotalMinor: number }
+
+export const paymentView = (x: Record<string, any>) => ({
+  id: x.id, orderId: x.order_id, method: x.method, status: x.status, amountMinor: x.amount_minor, provider: x.provider,
+  providerReference: x.provider_reference, resultCode: x.result_code, simulated: x.simulated,
+  createdAt: (x.created_at as Date).toISOString(), updatedAt: (x.updated_at as Date).toISOString(),
+});
+
+@Injectable()
+export class OrdersService {
+  constructor(private readonly db: Db, private readonly audit: AuditService, private readonly devices: DevicesService) {}
+
+  /** Merge duplicate lines and sort by variant id (deterministic fingerprint and lock order). */
+  private normalize(req: QuoteRequest) {
+    const m = new Map<string, number>();
+    for (const l of req.items) m.set(l.variantId, (m.get(l.variantId) ?? 0) + l.quantity);
+    for (const q of m.values()) if (q > MAX_LINE_QTY) throw new AppError('VALIDATION_FAILED', 400, `Quantity per item must be <= ${MAX_LINE_QTY}`);
+    return [...m.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([variantId, quantity]) => ({ variantId, quantity }));
+  }
+
+  /** Authoritative pricing from the branch price list. Client-supplied prices do not exist in the contract. */
+  private async price(c: Client, branchId: string, lines: { variantId: string; quantity: number }[]) {
+    const rows = (await c.query(
+      `SELECT v.id, v.sku, v.name AS vname, pr.name AS pname, bp.amount_minor
+       FROM variants v
+       JOIN products pr ON pr.tenant_id = v.tenant_id AND pr.id = v.product_id AND pr.active
+       JOIN categories cat ON cat.tenant_id = pr.tenant_id AND cat.id = pr.category_id AND cat.active
+       JOIN branch_prices bp ON bp.tenant_id = v.tenant_id AND bp.variant_id = v.id AND bp.branch_id = $1
+       WHERE v.id = ANY($2::uuid[]) AND v.active`, [branchId, lines.map(l => l.variantId)])).rows;
+    const byId = new Map(rows.map(r => [r.id as string, r]));
+    let total = 0;
+    const priced: PricedLine[] = lines.map(l => {
+      const r = byId.get(l.variantId);
+      if (!r) throw new AppError('PRODUCT_UNAVAILABLE', 409);
+      const subtotal = r.amount_minor * l.quantity;
+      total += subtotal;
+      return { variantId: l.variantId, sku: r.sku, name: r.vname === r.pname ? r.pname : `${r.pname} (${r.vname})`, quantity: l.quantity, unitPriceMinor: r.amount_minor, subtotalMinor: subtotal };
+    });
+    if (!Number.isSafeInteger(total) || total <= 0 || total > MAX_TOTAL_MINOR) throw new AppError('VALIDATION_FAILED', 400, 'Invalid total');
+    const version = Number((await c.query('SELECT version FROM catalog_versions WHERE branch_id = $1', [branchId])).rows[0]?.version ?? 0);
+    return { items: priced, totalMinor: total, currency: 'BRL' as const, catalogVersion: version };
+  }
+
+  async quote(p: DevicePrincipal, req: QuoteRequest, operatorToken: unknown) {
+    return this.db.tx({ tenantId: p.tenantId }, async c => {
+      const operatorId = await this.devices.resolveOperator(c, p, operatorToken);
+      await this.requireOpenShift(c, p, operatorId);
+      const lines = this.normalize(req);
+      const q = await this.price(c, p.branchId, lines);
+      const avail = (await c.query(
+        'SELECT variant_id, on_hand - reserved AS available FROM stock_positions WHERE branch_id = $1 AND variant_id = ANY($2::uuid[])',
+        [p.branchId, lines.map(l => l.variantId)])).rows;
+      for (const l of lines) {
+        const a = avail.find(x => x.variant_id === l.variantId)?.available ?? 0;
+        if (a < l.quantity) throw new AppError('INSUFFICIENT_STOCK', 409);
+      }
+      return q;
+    });
+  }
+
+  async create(p: DevicePrincipal, req: QuoteRequest, key: string, operatorToken: unknown, cid: string) {
+    const lines = this.normalize(req);
+    const fingerprint = sha256(JSON.stringify(lines));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await this.db.tx({ tenantId: p.tenantId }, async c => {
+          const operatorId = await this.devices.resolveOperator(c, p, operatorToken);
+          await this.requireOpenShift(c, p, operatorId);
+          const prior = (await c.query('SELECT * FROM orders WHERE device_id = $1 AND idempotency_key = $2', [p.deviceId, key])).rows[0];
+          if (prior) {
+            if (!(prior.request_fingerprint as Buffer).equals(fingerprint)) throw new AppError('IDEMPOTENCY_CONFLICT', 409);
+            return this.view(c, prior);
+          }
+          if ((await c.query(`SELECT 1 FROM orders WHERE device_id = $1 AND ${OPEN_ORDER_SQL}`, [p.deviceId])).rowCount) {
+            throw new AppError('ACTIVE_ORDER_EXISTS', 409);
+          }
+          // Lock stock rows in a stable order to avoid deadlocks between concurrent sales.
+          await c.query(
+            'SELECT 1 FROM stock_positions WHERE branch_id = $1 AND variant_id = ANY($2::uuid[]) ORDER BY variant_id FOR UPDATE',
+            [p.branchId, lines.map(l => l.variantId)]);
+          const q = await this.price(c, p.branchId, lines);
+          for (const l of q.items) {
+            const r = await c.query(
+              `UPDATE stock_positions SET reserved = reserved + $3, updated_at = now()
+               WHERE branch_id = $1 AND variant_id = $2 AND on_hand - reserved >= $3`, [p.branchId, l.variantId, l.quantity]);
+            if (!r.rowCount) throw new AppError('INSUFFICIENT_STOCK', 409);
+          }
+          const tz = (await c.query('SELECT timezone FROM branches WHERE id = $1', [p.branchId])).rows[0].timezone as string;
+          const day = (await c.query(`SELECT (now() AT TIME ZONE $1)::date AS d`, [tz])).rows[0].d as string;
+          const num = (await c.query(
+            `INSERT INTO service_counters(tenant_id, branch_id, business_date, last_number) VALUES ($1,$2,$3,1)
+             ON CONFLICT (tenant_id, branch_id, business_date) DO UPDATE SET last_number = service_counters.last_number + 1
+             RETURNING last_number`, [p.tenantId, p.branchId, day])).rows[0].last_number as number;
+          const o = (await c.query(
+            `INSERT INTO orders(tenant_id, branch_id, device_id, channel, operator_id, status, total_minor, idempotency_key,
+               request_fingerprint, service_number, business_date, catalog_version)
+             VALUES ($1,$2,$3,$4,$5,'AWAITING_PAYMENT',$6,$7,$8,$9,$10,$11) RETURNING *`,
+            [p.tenantId, p.branchId, p.deviceId, p.mode, operatorId, q.totalMinor, key, fingerprint, num, day, q.catalogVersion])).rows[0];
+          let lineNo = 0;
+          for (const l of q.items) {
+            await c.query(
+              `INSERT INTO order_items(tenant_id, order_id, line_no, variant_id, sku, name, quantity, unit_price_minor, subtotal_minor)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+              [p.tenantId, o.id, ++lineNo, l.variantId, l.sku, l.name, l.quantity, l.unitPriceMinor, l.subtotalMinor]);
+            await c.query(
+              `INSERT INTO stock_movements(tenant_id, branch_id, variant_id, kind, quantity, order_id, actor_type, actor_id)
+               VALUES ($1,$2,$3,'RESERVE',$4,$5,'DEVICE',$6)`, [p.tenantId, p.branchId, l.variantId, l.quantity, o.id, p.deviceId]);
+          }
+          await c.query(`INSERT INTO outbox(tenant_id, aggregate_type, aggregate_id, event_type, payload) VALUES ($1,'order',$2,'ORDER_CREATED',$3)`,
+            [p.tenantId, o.id, { orderId: o.id, totalMinor: q.totalMinor }]);
+          await this.audit.record(c, p.tenantId, this.actor(p, operatorId), 'ORDER_CREATED', 'order', o.id, cid, { amountMinor: q.totalMinor, serviceNumber: num });
+          return this.view(c, o);
+        });
+      } catch (e) {
+        if (isUniqueViolation(e, 'orders_tenant_id_device_id_idempotency_key_key') && attempt === 0) continue; // concurrent duplicate: replay
+        if (isUniqueViolation(e, 'orders_one_open_per_device')) throw new AppError('ACTIVE_ORDER_EXISTS', 409);
+        throw e;
+      }
+    }
+    throw new AppError('CONFLICT', 409);
+  }
+
+  private async requireOpenShift(c: Client, p: DevicePrincipal, operatorId: string | null) {
+    if (p.mode !== 'PDV') return;
+    const open = (await c.query(
+      `SELECT 1 FROM operator_shifts
+       WHERE tenant_id = $1 AND device_id = $2 AND operator_id = $3 AND status = 'OPEN' FOR SHARE`,
+      [p.tenantId, p.deviceId, operatorId],
+    )).rowCount;
+    if (!open) throw new AppError('SHIFT_REQUIRED', 409, 'Open a shift before starting a sale');
+  }
+
+  private actor(p: DevicePrincipal, operatorId: string | null): Actor {
+    return operatorId ? { type: 'OPERATOR', id: operatorId } : { type: 'DEVICE', id: p.deviceId };
+  }
+
+  async view(c: Client, o: Record<string, any>) {
+    const items = (await c.query('SELECT * FROM order_items WHERE order_id = $1 ORDER BY line_no', [o.id])).rows;
+    const payments = (await c.query('SELECT * FROM payments WHERE order_id = $1 ORDER BY created_at', [o.id])).rows;
+    return {
+      id: o.id, branchId: o.branch_id, deviceId: o.device_id, channel: o.channel, status: o.status,
+      serviceNumber: o.service_number, businessDate: o.business_date, totalMinor: o.total_minor, currency: 'BRL',
+      items: items.map(i => ({ variantId: i.variant_id, sku: i.sku, name: i.name, quantity: i.quantity, unitPriceMinor: i.unit_price_minor, subtotalMinor: i.subtotal_minor })),
+      payments: payments.map(paymentView), acknowledged: !!o.acknowledged_at,
+      createdAt: (o.created_at as Date).toISOString(), updatedAt: (o.updated_at as Date).toISOString(),
+    };
+  }
+
+  private async findForDevice(c: Client, p: DevicePrincipal, id: string, lock = false) {
+    const o = (await c.query(`SELECT * FROM orders WHERE id = $1 AND device_id = $2${lock ? ' FOR UPDATE' : ''}`, [id, p.deviceId])).rows[0];
+    if (!o) throw notFound();
+    return o;
+  }
+
+  async get(p: DevicePrincipal, id: string, operatorToken: unknown) {
+    return this.db.tx({ tenantId: p.tenantId }, async c => {
+      await this.devices.resolveOperator(c, p, operatorToken);
+      return this.view(c, await this.findForDevice(c, p, id));
+    });
+  }
+
+  /** Kiosk: only the open sale to recover after restart. PDV: recent sales of this terminal. */
+  async listForDevice(p: DevicePrincipal, operatorToken: unknown) {
+    return this.db.tx({ tenantId: p.tenantId }, async c => {
+      await this.devices.resolveOperator(c, p, operatorToken);
+      const sql = p.mode === 'KIOSK'
+        ? `SELECT * FROM orders WHERE device_id = $1 AND ${OPEN_ORDER_SQL} ORDER BY created_at DESC LIMIT 1`
+        : 'SELECT * FROM orders WHERE device_id = $1 ORDER BY created_at DESC LIMIT 50';
+      const rows = (await c.query(sql, [p.deviceId])).rows;
+      const out = [];
+      for (const o of rows) out.push(await this.view(c, o));
+      return out;
+    });
+  }
+
+  async releaseReservation(c: Client, o: Record<string, any>, actor: Actor) {
+    const items = (await c.query('SELECT variant_id, quantity FROM order_items WHERE order_id = $1 ORDER BY variant_id', [o.id])).rows;
+    for (const i of items) {
+      await c.query('UPDATE stock_positions SET reserved = reserved - $3, updated_at = now() WHERE branch_id = $1 AND variant_id = $2',
+        [o.branch_id, i.variant_id, i.quantity]);
+      await c.query(
+        `INSERT INTO stock_movements(tenant_id, branch_id, variant_id, kind, quantity, order_id, actor_type, actor_id)
+         VALUES ($1,$2,$3,'RELEASE',$4,$5,$6,$7)`, [o.tenant_id, o.branch_id, i.variant_id, -i.quantity, o.id, actor.type, actor.id]);
+    }
+  }
+
+  async consumeReservation(c: Client, o: Record<string, any>) {
+    const items = (await c.query('SELECT variant_id, quantity FROM order_items WHERE order_id = $1 ORDER BY variant_id', [o.id])).rows;
+    for (const i of items) {
+      await c.query('UPDATE stock_positions SET reserved = reserved - $3, on_hand = on_hand - $3, updated_at = now() WHERE branch_id = $1 AND variant_id = $2',
+        [o.branch_id, i.variant_id, i.quantity]);
+      await c.query(
+        `INSERT INTO stock_movements(tenant_id, branch_id, variant_id, kind, quantity, order_id, actor_type)
+         VALUES ($1,$2,$3,'CONSUME',$4,$5,'SYSTEM')`, [o.tenant_id, o.branch_id, i.variant_id, -i.quantity, o.id]);
+    }
+  }
+
+  /** Only an unpaid order with no uncertain or confirmed attempt can be cancelled. Idempotent. */
+  private async cancelLocked(c: Client, o: Record<string, any>, actor: Actor, reason: string, cid: string | null) {
+    if (o.status === 'CANCELLED') return o;
+    if (o.status !== 'AWAITING_PAYMENT') throw new AppError('CANNOT_CANCEL', 409);
+    const blocking = await c.query(
+      `SELECT 1 FROM payments WHERE order_id = $1 AND status IN ('CREATED','PENDING','AUTHORIZED','CONFIRMATION_PENDING','UNKNOWN','REVERSAL_PENDING','CONFIRMED')`, [o.id]);
+    if (blocking.rowCount) throw new AppError('CANNOT_CANCEL', 409);
+    await this.releaseReservation(c, o, actor);
+    const u = (await c.query(`UPDATE orders SET status = 'CANCELLED', updated_at = now(), version = version + 1 WHERE id = $1 RETURNING *`, [o.id])).rows[0];
+    await this.audit.record(c, o.tenant_id, actor, 'ORDER_CANCELLED', 'order', o.id, cid, { reason });
+    return u;
+  }
+
+  async cancel(p: DevicePrincipal, id: string, operatorToken: unknown, cid: string) {
+    return this.db.tx({ tenantId: p.tenantId }, async c => {
+      const operatorId = await this.devices.resolveOperator(c, p, operatorToken);
+      const o = await this.findForDevice(c, p, id, true);
+      return this.view(c, await this.cancelLocked(c, o, this.actor(p, operatorId), 'DEVICE_REQUEST', cid));
+    });
+  }
+
+  async acknowledge(p: DevicePrincipal, id: string, operatorToken: unknown, cid: string) {
+    return this.db.tx({ tenantId: p.tenantId }, async c => {
+      const operatorId = await this.devices.resolveOperator(c, p, operatorToken);
+      const o = await this.findForDevice(c, p, id, true);
+      if (o.status !== 'PAID') throw new AppError('NOT_PAID', 409);
+      if (!o.acknowledged_at) {
+        const u = (await c.query('UPDATE orders SET acknowledged_at = now(), updated_at = now() WHERE id = $1 RETURNING *', [id])).rows[0];
+        await this.audit.record(c, p.tenantId, this.actor(p, operatorId), 'ORDER_ACKNOWLEDGED', 'order', id, cid);
+        return this.view(c, u);
+      }
+      return this.view(c, o);
+    });
+  }
+
+  /** Releases stale reservations. Never touches orders with an uncertain or confirmed payment. */
+  async expireStale(minutes = RESERVATION_MINUTES) {
+    const stale = await this.db.tx({}, async c => (await c.query('SELECT tenant_id, order_id FROM stale_orders(make_interval(mins => $1), 200)', [minutes])).rows);
+    let n = 0;
+    for (const s of stale) {
+      await this.db.tx({ tenantId: s.tenant_id }, async c => {
+        const o = (await c.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [s.order_id])).rows[0];
+        if (!o || o.status !== 'AWAITING_PAYMENT') return;
+        try { await this.cancelLocked(c, o, { type: 'SYSTEM', id: null }, 'RESERVATION_EXPIRED', null); n++; }
+        catch (e) { if (!(e instanceof AppError)) throw e; }
+      });
+    }
+    return n;
+  }
+
+  // ---------- admin ----------
+  async adminList(p: TenantAdmin, status?: string) {
+    return this.db.tx({ tenantId: p.tenantId }, async c => {
+      const rows = (await c.query(
+        `SELECT * FROM orders WHERE ($1::text IS NULL OR status = $1) ORDER BY created_at DESC LIMIT 200`, [status ?? null])).rows;
+      const out = [];
+      for (const o of rows) out.push(await this.view(c, o));
+      return out;
+    });
+  }
+}

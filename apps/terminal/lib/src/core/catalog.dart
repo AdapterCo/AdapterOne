@@ -1,0 +1,148 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:path_provider/path_provider.dart';
+
+class CatalogCategory {
+  CatalogCategory(this.id, this.name, this.sortOrder);
+  final String id;
+  final String name;
+  final int sortOrder;
+}
+
+class CatalogVariant {
+  CatalogVariant({required this.id, required this.sku, required this.barcode, required this.name, required this.priceMinor, required this.available});
+  final String id;
+  final String sku;
+  final String? barcode;
+  final String name;
+
+  /// Display only. The server recomputes every price at order time.
+  final int priceMinor;
+  final int available;
+}
+
+class CatalogProduct {
+  CatalogProduct({required this.id, required this.categoryId, required this.name, required this.description, required this.variants});
+  final String id;
+  final String categoryId;
+  final String name;
+  final String description;
+  final List<CatalogVariant> variants;
+}
+
+class Catalog {
+  Catalog({required this.version, required this.issuedAt, required this.categories, required this.products});
+  final int version;
+  final DateTime issuedAt;
+  final List<CatalogCategory> categories;
+  final List<CatalogProduct> products;
+
+  static Catalog fromPayload(String payload) {
+    final j = jsonDecode(payload) as Map<String, dynamic>;
+    return Catalog(
+      version: j['version'] as int,
+      issuedAt: DateTime.parse(j['issuedAt'] as String),
+      categories: [
+        for (final c in j['categories'] as List) CatalogCategory(c['id'] as String, c['name'] as String, c['sortOrder'] as int),
+      ],
+      products: [
+        for (final p in j['products'] as List)
+          CatalogProduct(
+            id: p['id'] as String,
+            categoryId: p['categoryId'] as String,
+            name: p['name'] as String,
+            description: (p['description'] as String?) ?? '',
+            variants: [
+              for (final v in p['variants'] as List)
+                CatalogVariant(
+                  id: v['id'] as String,
+                  sku: v['sku'] as String,
+                  barcode: v['barcode'] as String?,
+                  name: v['name'] as String,
+                  priceMinor: v['priceMinor'] as int,
+                  available: v['available'] as int,
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  CatalogVariant? byBarcode(String code) {
+    for (final p in products) {
+      for (final v in p.variants) {
+        if (v.barcode == code || v.sku == code.toUpperCase()) return v;
+      }
+    }
+    return null;
+  }
+
+  CatalogProduct? productOf(String variantId) {
+    for (final p in products) {
+      if (p.variants.any((v) => v.id == variantId)) return p;
+    }
+    return null;
+  }
+}
+
+List<CatalogProduct> searchCatalog(List<CatalogProduct> products, {String query = '', String? categoryId}) {
+  final q = query.trim().toLowerCase();
+  return products.where((p) {
+    if (categoryId != null && p.categoryId != categoryId) return false;
+    if (q.isEmpty) return true;
+    return p.name.toLowerCase().contains(q) || p.description.toLowerCase().contains(q) ||
+        p.variants.any((v) => v.name.toLowerCase().contains(q) || v.sku.toLowerCase().contains(q) || (v.barcode?.contains(q) ?? false));
+  }).toList();
+}
+
+class CatalogSignatureException implements Exception {
+  @override
+  String toString() => 'Assinatura do catálogo inválida';
+}
+
+/// Verifies Ed25519 signatures over the exact payload bytes; tampered or foreign catalogs are rejected.
+class CatalogVerifier {
+  CatalogVerifier(String publicKeyBase64) : _key = SimplePublicKey(base64Decode(publicKeyBase64), type: KeyPairType.ed25519);
+  final SimplePublicKey _key;
+
+  Future<Catalog> verify(Map<String, dynamic> signed) async {
+    final payload = signed['payload'];
+    final signature = signed['signature'];
+    if (payload is! String || signature is! String) throw CatalogSignatureException();
+    final ok = await Ed25519().verify(utf8.encode(payload), signature: Signature(base64Decode(signature), publicKey: _key));
+    if (!ok) throw CatalogSignatureException();
+    return Catalog.fromPayload(payload);
+  }
+}
+
+/// Offline cache of the last verified signed catalog. It is re-verified on every load.
+class CatalogCache {
+  Future<File> _file() async => File('${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}catalog.signed.json');
+
+  Future<void> save(Map<String, dynamic> signed) async {
+    final f = await _file();
+    await f.parent.create(recursive: true);
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsString(jsonEncode(signed), flush: true);
+    await tmp.rename(f.path);
+  }
+
+  Future<Map<String, dynamic>?> load() async {
+    try {
+      final f = await _file();
+      if (!await f.exists()) return null;
+      return jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> clear() async {
+    try {
+      final f = await _file();
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "appVersion": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "pinpad": {
+      "type": "string",
+      "enum": [
+        "READY",
+        "NOT_CONFIGURED",
+        "ERROR",
+        "UNKNOWN"
+      ]
+    },
+    "printer": {
+      "type": "string",
+      "enum": [
+        "READY",
+        "NOT_CONFIGURED",
+        "ERROR",
+        "UNKNOWN"
+      ]
+    },
+    "scanner": {
+      "type": "string",
+      "enum": [
+        "READY",
+        "NOT_CONFIGURED",
+        "ERROR",
+        "UNKNOWN"
+      ]
+    },
+    "connectivity": {
+      "type": "string",
+      "enum": [
+        "ONLINE",
+        "OFFLINE",
+        "DEGRADED"
+      ]
+    },
+    "pendingLocalEvents": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000
+    }
+  },
+  "required": [
+    "appVersion",
+    "pinpad",
+    "printer",
+    "scanner",
+    "connectivity",
+    "pendingLocalEvents"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,83 @@
+# Reference single-host deployment (staging/homologation). NOT validated locally: Docker is not
+# installed on the development machine. Production should prefer managed PostgreSQL with PITR backups.
+#
+#   1. Create the files under infra/secrets/ (see README) — never commit them.
+#   2. docker compose -f infra/docker-compose.yml --env-file infra/.env up -d --build
+name: adapter
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_superuser_password
+    secrets: [pg_superuser_password, pg_owner_password, pg_app_password]
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./postgres/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      retries: 10
+
+  migrate:
+    build: { context: .., dockerfile: infra/api.Dockerfile }
+    command: ["node", "dist/src/db/migrate-cli.js"]
+    environment:
+      DATABASE_MIGRATION_URL: ${DATABASE_MIGRATION_URL:?schema owner URL required}
+    depends_on: { db: { condition: service_healthy } }
+    networks: [internal]
+    restart: "no"
+
+  api:
+    build: { context: .., dockerfile: infra/api.Dockerfile }
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?adapter_app URL required}
+      ADAPTER_DATA_KEY_FILE: /run/secrets/adapter_data_key
+      CATALOG_SIGNING_KEY_FILE: /run/secrets/catalog_signing_key
+      # Real providers stay disabled until technical and commercial authorization.
+      PAYMENT_PROVIDER: none
+      TRUST_PROXY: "true"
+    secrets: [adapter_data_key, catalog_signing_key]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    networks: [internal]
+
+  admin:
+    build: { context: .., dockerfile: infra/admin.Dockerfile }
+    restart: unless-stopped
+    environment:
+      ADMIN_API_URL: http://api:3000
+    depends_on: [api]
+    networks: [internal]
+
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      ADMIN_HOST: ${ADMIN_HOST:?}
+      API_HOST: ${API_HOST:?}
+      ACME_EMAIL: ${ACME_EMAIL:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [api, admin]
+    networks: [internal, public]
+
+networks:
+  internal: { internal: true }
+  public: {}
+
+volumes:
+  pgdata: {}
+  caddy: {}
+
+secrets:
+  pg_superuser_password: { file: ./secrets/pg_superuser_password }
+  pg_owner_password: { file: ./secrets/pg_owner_password }
+  pg_app_password: { file: ./secrets/pg_app_password }
+  adapter_data_key: { file: ./secrets/adapter_data_key }
+  catalog_signing_key: { file: ./secrets/catalog_signing_key.pem }

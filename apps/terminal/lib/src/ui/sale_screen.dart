@@ -1,0 +1,418 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../app_state.dart';
+import '../core/cart.dart';
+import '../core/catalog.dart';
+import '../core/money.dart';
+import '../core/api.dart';
+import '../theme.dart';
+import 'checkout.dart';
+import 'widgets.dart';
+
+/// Sale screen shared by kiosk (self-service, touch-first, idle reset) and PDV (assisted, barcode entry).
+class SaleScreen extends StatefulWidget {
+  const SaleScreen({super.key, required this.state});
+  final AppState state;
+  @override
+  State<SaleScreen> createState() => _SaleScreenState();
+}
+
+class _SaleScreenState extends State<SaleScreen> {
+  final cart = Cart();
+  final _barcode = TextEditingController();
+  final _barcodeFocus = FocusNode();
+  final _search = TextEditingController();
+  String? _categoryId;
+  bool _attract = true;
+  bool _largeText = false;
+  Timer? _idle;
+  String? _toast;
+  bool _shiftBusy = false;
+
+  AppState get s => widget.state;
+  bool get pdv => s.config?.isPdv ?? false;
+
+  @override
+  void initState() {
+    super.initState();
+    _attract = !pdv;
+  }
+
+  @override
+  void dispose() {
+    _idle?.cancel();
+    _barcode.dispose();
+    _barcodeFocus.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  /// Kiosk: abandoned carts are cleared after 90 s without interaction.
+  void _touch() {
+    if (pdv) return;
+    _idle?.cancel();
+    _idle = Timer(const Duration(seconds: 90), () {
+      if (!mounted) return;
+      setState(() {
+        cart.clear();
+        _attract = true;
+      });
+    });
+  }
+
+  void _add(CatalogVariant v, String name) {
+    _touch();
+    final ok = cart.add(v, name);
+    setState(() => _toast = ok ? null : 'Quantidade máxima disponível atingida para $name.');
+  }
+
+  void _scan(String code) {
+    final c = s.catalog;
+    if (c == null || code.trim().isEmpty) return;
+    final v = c.byBarcode(code.trim());
+    _barcode.clear();
+    _barcodeFocus.requestFocus();
+    if (v == null) return setState(() => _toast = 'Código $code não encontrado no catálogo.');
+    _add(v, c.productOf(v.id)?.name ?? v.name);
+  }
+
+  Future<void> _checkout() async {
+    if (pdv && s.shift == null) {
+      setState(() => _toast = 'Abra o turno antes de iniciar uma venda.');
+      return;
+    }
+    _idle?.cancel();
+    final paid = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => CheckoutScreen(state: s, cart: cart), fullscreenDialog: true),
+    );
+    if (!mounted) return;
+    setState(() {
+      if (paid == true) {
+        cart.clear();
+        _attract = !pdv;
+      }
+    });
+    unawaited(s.refreshCatalog().catchError((_) {}));
+    if (pdv) _barcodeFocus.requestFocus();
+  }
+
+  Future<void> _changeShift({required bool open}) async {
+    if (_shiftBusy) return;
+    setState(() {
+      _shiftBusy = true;
+      _toast = null;
+    });
+    try {
+      if (open) {
+        await s.openShift();
+      } else {
+        await s.closeShift();
+      }
+    } on ApiException catch (e) {
+      if (e.code == 'SHIFT_REQUIRED') s.shiftRequired();
+      if (mounted) setState(() => _toast = describeError(e));
+    } finally {
+      if (mounted) setState(() => _shiftBusy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final catalog = s.catalog;
+    if (_attract) return _AttractScreen(state: s, onStart: () => setState(() { _attract = false; _touch(); }));
+    final categories = [...?catalog?.categories]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    final products = searchCatalog(catalog?.products ?? const <CatalogProduct>[], query: _search.text, categoryId: _categoryId);
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(_largeText ? 1.18 : 1.0)),
+      child: Listener(
+      onPointerDown: (_) => _touch(),
+      child: Scaffold(
+        body: SafeArea(
+          child: LayoutBuilder(builder: (context, box) {
+            final wide = box.maxWidth >= 900;
+            final menu = Column(children: [
+              _header(),
+              if (s.offline) _banner('Sem conexão: vendas pausadas até o servidor responder.', Brand.danger),
+              if (pdv) _barcodeField(),
+              _searchField(),
+              _categoryBar(categories),
+              Expanded(child: _grid(products, wide ? box.maxWidth - 380 : box.maxWidth)),
+              if (!wide) _miniCart(),
+            ]);
+            if (!wide) return menu;
+            return Row(children: [Expanded(child: menu), SizedBox(width: 380, child: _cartPanel())]);
+          }),
+        ),
+      ),
+      ),
+    );
+  }
+
+  Widget _header() {
+    final cfg = s.config;
+    return Container(
+      color: Brand.forest800,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      // Brand + text size on the first row; status and operator controls wrap below so narrow phones
+      // never squeeze the brand to zero width or overflow horizontally.
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          Expanded(child: BrandTitle(subtitle: '${cfg?.tenantName ?? ''} · ${cfg?.branchName ?? ''}', light: true)),
+          IconButton(
+            tooltip: _largeText ? 'Reduzir texto' : 'Aumentar texto',
+            onPressed: () => setState(() => _largeText = !_largeText),
+            icon: Icon(_largeText ? Icons.text_decrease : Icons.text_increase, color: Brand.cream50),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        if (cfg?.simulation ?? false) const Pill('SIMULAÇÃO', bg: Color(0xFFECE4F7), fg: Color(0xFF5B3F8C), icon: Icons.science),
+        Pill(s.offline ? 'OFFLINE' : 'ONLINE', bg: s.offline ? Brand.dangerBg : Brand.positiveBg, fg: s.offline ? Brand.danger : Brand.positiveInk, icon: s.offline ? Icons.cloud_off : Icons.cloud_done),
+        if (cfg?.peripherals.any((p) => p['status'] != 'READY') ?? false)
+          const Pill('PERIFÉRICOS PENDENTES', bg: Brand.cautionBg, fg: Brand.cautionInk, icon: Icons.warning_amber),
+        if (pdv) ...[
+          Pill(s.operatorName ?? '', bg: Brand.forest700, fg: Brand.cream50, icon: Icons.person),
+          if (s.shift == null)
+            TextButton.icon(onPressed: _shiftBusy ? null : () => _changeShift(open: true), icon: const Icon(Icons.play_arrow, color: Brand.cream50), label: const Text('Abrir turno', style: TextStyle(color: Brand.cream50)))
+          else
+            TextButton.icon(onPressed: _shiftBusy ? null : () => _changeShift(open: false), icon: const Icon(Icons.stop, color: Brand.cream50), label: const Text('Fechar turno', style: TextStyle(color: Brand.cream50))),
+          IconButton(
+            tooltip: 'Encerrar sessão do operador',
+            onPressed: s.operatorSignOut,
+            icon: const Icon(Icons.logout, color: Brand.cream100),
+          ),
+        ],
+        ]),
+      ]),
+    );
+  }
+
+  Widget _banner(String text, Color color) => Semantics(
+        liveRegion: true,
+        label: text,
+        child: Container(
+        width: double.infinity,
+        color: color,
+        padding: const EdgeInsets.all(10),
+        child: Text(text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+      ));
+
+  Widget _barcodeField() => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: TextField(
+          controller: _barcode,
+          focusNode: _barcodeFocus,
+          autofocus: true,
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.qr_code_scanner), hintText: 'Leia o código de barras ou digite o SKU e tecle Enter'),
+          onSubmitted: _scan,
+        ),
+      );
+
+  Widget _searchField() => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: TextField(
+          controller: _search,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: pdv ? 'Buscar produto, SKU ou código' : 'Buscar produtos', suffixIcon: _search.text.isEmpty ? null : IconButton(tooltip: 'Limpar busca', onPressed: () => setState(_search.clear), icon: const Icon(Icons.clear))),
+          onChanged: (_) => setState(() {}),
+        ),
+      );
+
+  Widget _categoryBar(List<CatalogCategory> cats) => SizedBox(
+        height: 64,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          children: [
+            _chip('Tudo', _categoryId == null, () => setState(() => _categoryId = null)),
+            for (final c in cats) _chip(c.name, _categoryId == c.id, () => setState(() => _categoryId = c.id)),
+          ],
+        ),
+      );
+
+  Widget _chip(String label, bool selected, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ChoiceChip(
+          label: Text(label, style: TextStyle(fontWeight: FontWeight.w700, color: selected ? Brand.cream50 : Brand.forest800)),
+          selected: selected,
+          onSelected: (_) => onTap(),
+          selectedColor: Brand.forest800,
+          backgroundColor: Brand.cream50,
+          showCheckmark: false,
+          side: const BorderSide(color: Brand.cream200),
+        ),
+      );
+
+  Widget _grid(List<CatalogProduct> products, double width) {
+    if (s.catalog == null) return const Center(child: CircularProgressIndicator());
+    if (products.isEmpty) {
+      final query = _search.text.trim();
+      return Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(query.isEmpty ? 'Nenhum produto disponível.' : 'Nenhum produto encontrado para “$query”.'),
+          if (query.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(onPressed: () => setState(_search.clear), icon: const Icon(Icons.clear), label: const Text('Limpar busca')),
+          ],
+        ]),
+      );
+    }
+    final columns = (width / 240).floor().clamp(1, 5);
+    final tiles = [for (final p in products) for (final v in p.variants) (p, v)];
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: columns, mainAxisSpacing: 12, crossAxisSpacing: 12, mainAxisExtent: 200),
+      itemCount: tiles.length,
+      itemBuilder: (_, i) {
+        final (p, v) = tiles[i];
+        final soldOut = v.available <= 0;
+        final name = p.variants.length > 1 ? '${p.name} · ${v.name}' : p.name;
+        return Semantics(
+          button: !soldOut && !s.offline,
+          enabled: !soldOut && !s.offline,
+          label: '$name, ${formatBrl(v.priceMinor)}${soldOut ? ', esgotado' : s.offline ? ', indisponível sem conexão' : ', adicionar ao pedido'}',
+          child: Card(
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: soldOut || s.offline ? null : () => _add(v, name),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: Brand.forest100, borderRadius: BorderRadius.circular(12)),
+                  alignment: Alignment.center,
+                  child: Text(p.name.characters.first.toUpperCase(),
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Brand.forest700)),
+                ),
+                const SizedBox(height: 10),
+                Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
+                Text(p.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Brand.ink600, fontSize: 13)),
+                const Spacer(),
+                Row(children: [
+                  Text(formatBrl(v.priceMinor), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Brand.forest800)),
+                  const Spacer(),
+                  soldOut
+                      ? const Pill('Esgotado')
+                      : const Icon(Icons.add_circle, color: Brand.amber500, size: 32),
+                ]),
+              ]),
+            ),
+          ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _cartLines() => cart.isEmpty
+      ? const Center(child: Text('Seu pedido está vazio.', style: TextStyle(color: Brand.ink600)))
+      : ListView.separated(
+          itemCount: cart.lines.length,
+          separatorBuilder: (_, _) => const Divider(height: 1, color: Brand.cream200),
+          itemBuilder: (_, i) {
+            final l = cart.lines[i];
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(l.productName, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(formatBrl(l.subtotalMinor), style: const TextStyle(color: Brand.ink600)),
+                  ]),
+                ),
+                Semantics(label: 'Remover uma unidade de ${l.productName}', button: true, child: IconButton(onPressed: () => setState(() => cart.decrement(l.variant.id)), icon: const Icon(Icons.remove_circle_outline))),
+                Text('${l.quantity}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                Semantics(label: 'Adicionar uma unidade de ${l.productName}', button: true, child: IconButton(onPressed: () => _add(l.variant, l.productName), icon: const Icon(Icons.add_circle_outline))),
+              ]),
+            );
+          },
+        );
+
+  Widget _cartFooter() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (_toast != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_toast!, style: const TextStyle(color: Brand.danger))),
+        Row(children: [
+          const Text('Total estimado', style: TextStyle(color: Brand.ink600)),
+          const Spacer(),
+          Text(formatBrl(cart.estimatedTotalMinor), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+        ]),
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: cart.isEmpty || s.offline || (pdv && s.shift == null) ? null : _checkout,
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(64)),
+          child: Text(pdv ? 'Cobrar' : 'Finalizar pedido'),
+        ),
+        if (!cart.isEmpty) TextButton(onPressed: () => setState(cart.clear), child: const Text('Limpar')),
+      ]);
+
+  Widget _cartPanel() => Container(
+        decoration: const BoxDecoration(color: Brand.cream50, border: Border(left: BorderSide(color: Brand.cream200))),
+        padding: const EdgeInsets.all(20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(pdv ? 'Venda atual' : 'Seu pedido', style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 12),
+          Expanded(child: _cartLines()),
+          _cartFooter(),
+        ]),
+      );
+
+  Widget _miniCart() => Container(
+        color: Brand.cream50,
+        padding: const EdgeInsets.all(12),
+        child: Row(children: [
+          TextButton.icon(
+            onPressed: cart.isEmpty
+                ? null
+                : () => showModalBottomSheet<void>(
+                      context: context,
+                      backgroundColor: Brand.cream50,
+                      builder: (_) => StatefulBuilder(builder: (ctx, set) => Padding(padding: const EdgeInsets.all(16), child: _cartLines())),
+                    ).then((_) => setState(() {})),
+            icon: const Icon(Icons.shopping_bag_outlined),
+            label: Text('${cart.count} itens · ${formatBrl(cart.estimatedTotalMinor)}'),
+          ),
+          const Spacer(),
+          FilledButton(onPressed: cart.isEmpty || s.offline || (pdv && s.shift == null) ? null : _checkout, child: Text(pdv ? 'Cobrar' : 'Finalizar')),
+        ]),
+      );
+}
+
+class _AttractScreen extends StatelessWidget {
+  const _AttractScreen({required this.state, required this.onStart});
+  final AppState state;
+  final VoidCallback onStart;
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: onStart,
+        child: Scaffold(
+          body: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Brand.forest700, Brand.forest900]),
+            ),
+            child: Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const BrandMark(size: 96),
+                const SizedBox(height: 28),
+                Text(state.config?.tenantName ?? 'Bem-vindo',
+                    textAlign: TextAlign.center, style: const TextStyle(color: Brand.cream50, fontSize: 40, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 10),
+                const Text('Peça e pague aqui, sem fila.', style: TextStyle(color: Brand.forest100, fontSize: 22)),
+                const SizedBox(height: 48),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 18),
+                  decoration: BoxDecoration(color: Brand.amber500, borderRadius: BorderRadius.circular(999)),
+                  child: const Text('Toque para começar', style: TextStyle(color: Brand.forest900, fontSize: 24, fontWeight: FontWeight.w800)),
+                ),
+                if (state.config?.simulation ?? false) ...[
+                  const SizedBox(height: 28),
+                  const Pill('AMBIENTE DE SIMULAÇÃO — sem cobrança real', bg: Color(0xFFECE4F7), fg: Color(0xFF5B3F8C)),
+                ],
+              ]),
+            ),
+          ),
+        ),
+      );
+}

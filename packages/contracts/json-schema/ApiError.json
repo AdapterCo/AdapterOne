@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "error": {
+      "type": "string",
+      "enum": [
+        "VALIDATION_FAILED",
+        "UNAUTHENTICATED",
+        "FORBIDDEN",
+        "NOT_FOUND",
+        "CONFLICT",
+        "IDEMPOTENCY_CONFLICT",
+        "ACTIVE_ORDER_EXISTS",
+        "INSUFFICIENT_STOCK",
+        "PRODUCT_UNAVAILABLE",
+        "PAYMENT_BLOCKED",
+        "PAYMENT_METHOD_UNAVAILABLE",
+        "CANNOT_CANCEL",
+        "MFA_REQUIRED",
+        "INVALID_MFA_CODE",
+        "TOO_MANY_ATTEMPTS",
+        "RATE_LIMITED",
+        "PAYLOAD_TOO_LARGE",
+        "UNSUPPORTED_MEDIA_TYPE",
+        "INTERNAL_ERROR",
+        "OPERATOR_REQUIRED",
+        "NOT_PAID",
+        "DEVICE_REVOKED",
+        "VERSION_CONFLICT",
+        "SHIFT_REQUIRED"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "correlationId": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "issues": {
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "message"
+        ]
+      }
+    }
+  },
+  "required": [
+    "error",
+    "correlationId"
+  ]
+}

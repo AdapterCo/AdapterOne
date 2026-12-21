@@ -1,0 +1,2 @@
+# Migration checksums are recorded byte-for-byte; never let Git rewrite their line endings.
+apps/api/migrations/*.sql -text

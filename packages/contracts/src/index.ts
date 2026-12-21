@@ -1,0 +1,300 @@
+/**
+ * Adapter One — public API contracts.
+ *
+ * Source of truth for request/response shapes shared by apps/api, apps/admin
+ * and (via generated OpenAPI/JSON Schema) apps/terminal.
+ *
+ * Rules encoded here (see docs/04-dados-api.md):
+ * - Money is BRL in integer minor units (centavos). No floats.
+ * - Identifiers are UUID. Timestamps are ISO-8601 UTC strings.
+ * - Clients never send price, total, tenant, role, device, account or financial status.
+ *   Request schemas are `strict`, so such fields are rejected instead of silently ignored.
+ */
+import { z } from 'zod';
+
+export const API_VERSION = '0.2.0';
+
+// ---------- primitives ----------
+export const Uuid = z.uuid();
+export const IsoDateTime = z.iso.datetime({ offset: false });
+export const MoneyMinor = z.int().min(0).max(100_000_000);
+export const PositiveMoneyMinor = z.int().min(1).max(10_000_000);
+export const Quantity = z.int().min(1).max(99);
+export const IdempotencyKey = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/);
+export const Currency = z.literal('BRL');
+
+export const DeviceMode = z.enum(['KIOSK', 'PDV']);
+export const DevicePlatform = z.enum(['WINDOWS', 'ANDROID']);
+export const DeviceStatus = z.enum(['ACTIVE', 'REVOKED']);
+export const MembershipRole = z.enum(['OWNER', 'MANAGER', 'SUPERVISOR']);
+export const PaymentMethod = z.enum(['PIX', 'DEBIT', 'CREDIT']);
+
+export const OrderStatus = z.enum([
+  'DRAFT', 'RESERVED', 'AWAITING_PAYMENT', 'PAYMENT_PENDING', 'PAYMENT_UNKNOWN',
+  'PAID', 'CANCELLED', 'REFUND_PENDING', 'REFUNDED',
+]);
+export const PaymentStatus = z.enum([
+  'CREATED', 'PENDING', 'AUTHORIZED', 'CONFIRMATION_PENDING', 'CONFIRMED',
+  'DECLINED', 'CANCELLED', 'UNKNOWN', 'REVERSAL_PENDING', 'REVERSED',
+]);
+/** Statuses where a new charge for the same order MUST NOT be started. */
+export const BLOCKING_PAYMENT_STATUSES = [
+  'CREATED', 'PENDING', 'AUTHORIZED', 'CONFIRMATION_PENDING', 'UNKNOWN', 'REVERSAL_PENDING',
+] as const;
+
+export const ErrorCode = z.enum([
+  'VALIDATION_FAILED', 'UNAUTHENTICATED', 'FORBIDDEN', 'NOT_FOUND', 'CONFLICT',
+  'IDEMPOTENCY_CONFLICT', 'ACTIVE_ORDER_EXISTS', 'INSUFFICIENT_STOCK', 'PRODUCT_UNAVAILABLE',
+  'PAYMENT_BLOCKED', 'PAYMENT_METHOD_UNAVAILABLE', 'CANNOT_CANCEL', 'MFA_REQUIRED',
+  'INVALID_MFA_CODE', 'TOO_MANY_ATTEMPTS', 'RATE_LIMITED', 'PAYLOAD_TOO_LARGE',
+  'UNSUPPORTED_MEDIA_TYPE', 'INTERNAL_ERROR', 'OPERATOR_REQUIRED', 'NOT_PAID', 'DEVICE_REVOKED',
+    'VERSION_CONFLICT', 'SHIFT_REQUIRED',
+]);
+export const ApiError = z.object({
+  error: ErrorCode,
+  message: z.string().max(300).optional(),
+  correlationId: z.string().max(80),
+  issues: z.array(z.object({ path: z.string(), message: z.string() })).max(50).optional(),
+});
+
+// ---------- admin auth ----------
+export const AdminLoginRequest = z.strictObject({
+  email: z.email().max(254),
+  password: z.string().min(12).max(256),
+});
+export const AdminLoginResponse = z.object({
+  stage: z.enum(['MFA_REQUIRED', 'MFA_ENROLLMENT_REQUIRED']),
+  challengeToken: z.string(),
+  /** Only present on MFA_ENROLLMENT_REQUIRED: otpauth:// URI, shown once. */
+  otpauthUri: z.string().optional(),
+  expiresAt: IsoDateTime,
+});
+export const AdminMfaVerifyRequest = z.strictObject({
+  challengeToken: z.string().min(32).max(128),
+  code: z.string().regex(/^\d{6}$/),
+});
+export const Membership = z.object({ tenantId: Uuid, tenantName: z.string(), role: MembershipRole });
+export const AdminSession = z.object({
+  accessToken: z.string(),
+  expiresAt: IsoDateTime,
+  user: z.object({ id: Uuid, email: z.string(), name: z.string() }),
+  memberships: z.array(Membership),
+  activeTenantId: Uuid.nullable(),
+});
+export const SelectTenantRequest = z.strictObject({ tenantId: Uuid });
+
+// ---------- tenancy ----------
+export const BranchCreateRequest = z.strictObject({
+  name: z.string().trim().min(2).max(120),
+  code: z.string().regex(/^[A-Z0-9-]{2,20}$/),
+  timezone: z.string().regex(/^[A-Za-z_]+\/[A-Za-z_\/]+$/).max(64).default('America/Sao_Paulo'),
+});
+export const Branch = z.object({
+  id: Uuid, name: z.string(), code: z.string(), timezone: z.string(),
+  status: z.enum(['ACTIVE', 'INACTIVE']), createdAt: IsoDateTime,
+});
+
+// ---------- devices ----------
+export const EnrollmentCodeCreateRequest = z.strictObject({
+  branchId: Uuid,
+  mode: DeviceMode,
+  name: z.string().trim().min(2).max(80),
+});
+export const EnrollmentCodeResponse = z.object({
+  id: Uuid,
+  /** Shown once. Stored only as a hash. */
+  code: z.string(),
+  expiresAt: IsoDateTime,
+});
+export const DeviceEnrollRequest = z.strictObject({
+  code: z.string().regex(/^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/),
+  platform: DevicePlatform,
+  appVersion: z.string().regex(/^\d+\.\d+\.\d+([+-][A-Za-z0-9.]+)?$/).max(40),
+});
+export const DeviceTokenRequest = z.strictObject({
+  deviceId: Uuid,
+  deviceSecret: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+});
+export const DeviceToken = z.object({ accessToken: z.string(), expiresAt: IsoDateTime });
+export const DeviceEnrollResponse = z.object({
+  deviceId: Uuid,
+  /** Long-lived credential. Must be kept in OS secure storage; never logged. */
+  deviceSecret: z.string(),
+  token: DeviceToken,
+});
+export const DeviceConfig = z.object({
+  deviceId: Uuid,
+  tenantName: z.string(),
+  branchName: z.string(),
+  mode: DeviceMode,
+  paymentMethods: z.array(PaymentMethod),
+  /** True only when the server runs the development simulator. Never in production. */
+  simulation: z.boolean(),
+  catalogPublicKey: z.string(),
+  serverTime: IsoDateTime,
+});
+export const Device = z.object({
+  id: Uuid, branchId: Uuid, name: z.string(), mode: DeviceMode, platform: DevicePlatform,
+  status: DeviceStatus, appVersion: z.string().nullable(), lastSeenAt: IsoDateTime.nullable(),
+  createdAt: IsoDateTime,
+});
+export const DeviceHeartbeatRequest = z.strictObject({
+  appVersion: z.string().max(40),
+  pinpad: z.enum(['READY', 'NOT_CONFIGURED', 'ERROR', 'UNKNOWN']),
+  printer: z.enum(['READY', 'NOT_CONFIGURED', 'ERROR', 'UNKNOWN']),
+  scanner: z.enum(['READY', 'NOT_CONFIGURED', 'ERROR', 'UNKNOWN']),
+  connectivity: z.enum(['ONLINE', 'OFFLINE', 'DEGRADED']),
+  pendingLocalEvents: z.int().min(0).max(100000),
+});
+
+// ---------- operators (PDV) ----------
+export const OperatorCreateRequest = z.strictObject({
+  name: z.string().trim().min(2).max(80),
+  branchId: Uuid.nullable(),
+  /** Staff access code for PDV sign-in (not a card PIN). Stored as scrypt hash. */
+  accessCode: z.string().regex(/^\d{6,12}$/),
+});
+export const OperatorSignInRequest = z.strictObject({ accessCode: z.string().regex(/^\d{6,12}$/) });
+export const OperatorSession = z.object({ operatorToken: z.string(), operatorName: z.string(), expiresAt: IsoDateTime });
+export const Shift = z.object({ id: Uuid, branchId: Uuid, deviceId: Uuid, operatorId: Uuid, status: z.enum(['OPEN', 'CLOSED']), openedAt: IsoDateTime, closedAt: IsoDateTime.nullable() });
+
+// ---------- catalog ----------
+export const CategoryUpsert = z.strictObject({
+  name: z.string().trim().min(2).max(60),
+  sortOrder: z.int().min(0).max(10000).default(0),
+  active: z.boolean().default(true),
+});
+export const VariantUpsert = z.strictObject({
+  sku: z.string().regex(/^[A-Z0-9._-]{2,40}$/),
+  barcode: z.string().regex(/^\d{8,14}$/).nullable().default(null),
+  name: z.string().trim().min(1).max(80),
+  active: z.boolean().default(true),
+});
+export const ProductCreateRequest = z.strictObject({
+  categoryId: Uuid,
+  name: z.string().trim().min(2).max(80),
+  description: z.string().trim().max(400).default(''),
+  active: z.boolean().default(true),
+  variants: z.array(VariantUpsert).min(1).max(30),
+});
+export const ProductUpdateRequest = z.strictObject({
+  expectedVersion: z.int().min(1),
+  categoryId: Uuid.optional(),
+  name: z.string().trim().min(2).max(80).optional(),
+  description: z.string().trim().max(400).optional(),
+  active: z.boolean().optional(),
+});
+export const PriceSetRequest = z.strictObject({
+  branchId: Uuid,
+  variantId: Uuid,
+  amountMinor: PositiveMoneyMinor,
+});
+export const StockAdjustRequest = z.strictObject({
+  branchId: Uuid,
+  variantId: Uuid,
+  delta: z.int().min(-100000).max(100000).refine(v => v !== 0, 'delta must not be zero'),
+  reason: z.string().trim().min(3).max(200),
+});
+
+export const CatalogVariant = z.object({
+  id: Uuid, sku: z.string(), barcode: z.string().nullable(), name: z.string(),
+  priceMinor: PositiveMoneyMinor, available: z.int().min(0),
+});
+export const CatalogProduct = z.object({
+  id: Uuid, categoryId: Uuid, name: z.string(), description: z.string(),
+  variants: z.array(CatalogVariant),
+});
+export const CatalogPayload = z.object({
+  tenantId: Uuid,
+  branchId: Uuid,
+  version: z.int().min(0),
+  issuedAt: IsoDateTime,
+  categories: z.array(z.object({ id: Uuid, name: z.string(), sortOrder: z.int() })),
+  products: z.array(CatalogProduct),
+});
+/** Signed snapshot: signature is Ed25519 (base64) over the UTF-8 bytes of `payload` (a JSON string). */
+export const SignedCatalog = z.object({
+  payload: z.string(),
+  signature: z.string(),
+  keyId: z.string(),
+});
+
+// ---------- orders ----------
+export const OrderLineRequest = z.strictObject({ variantId: Uuid, quantity: Quantity });
+export const QuoteRequest = z.strictObject({
+  items: z.array(OrderLineRequest).min(1).max(50),
+});
+export const OrderCreateRequest = QuoteRequest;
+export const OrderItem = z.object({
+  variantId: Uuid, sku: z.string(), name: z.string(), quantity: Quantity,
+  unitPriceMinor: PositiveMoneyMinor, subtotalMinor: MoneyMinor,
+});
+export const Quote = z.object({
+  items: z.array(OrderItem), totalMinor: MoneyMinor, currency: Currency, catalogVersion: z.int(),
+});
+export const Payment = z.object({
+  id: Uuid, orderId: Uuid, method: PaymentMethod, status: PaymentStatus,
+  amountMinor: MoneyMinor, provider: z.string(), providerReference: z.string().nullable(),
+  resultCode: z.string().nullable(), simulated: z.boolean(), createdAt: IsoDateTime, updatedAt: IsoDateTime,
+});
+export const Order = z.object({
+  id: Uuid, branchId: Uuid, deviceId: Uuid, channel: DeviceMode, status: OrderStatus,
+  serviceNumber: z.int(), businessDate: z.string(), totalMinor: MoneyMinor, currency: Currency,
+  items: z.array(OrderItem), payments: z.array(Payment), acknowledged: z.boolean(),
+  createdAt: IsoDateTime, updatedAt: IsoDateTime,
+});
+export const SimulationScenario = z.enum([
+  'approved', 'declined', 'unknown', 'unknown_then_approved', 'unknown_then_declined', 'timeout',
+]);
+export const PaymentIntentRequest = z.strictObject({
+  method: PaymentMethod,
+  /** Development simulator only; rejected by the server when simulation is disabled. */
+  simulation: z.strictObject({ scenario: SimulationScenario }).optional(),
+});
+
+// ---------- audit ----------
+export const AuditEvent = z.object({
+  id: Uuid, actorType: z.enum(['USER', 'DEVICE', 'OPERATOR', 'SYSTEM']), actorId: z.string().nullable(),
+  action: z.string(), entityType: z.string(), entityId: z.string().nullable(),
+  correlationId: z.string().nullable(), createdAt: IsoDateTime,
+});
+
+export type AdminLoginRequest = z.infer<typeof AdminLoginRequest>;
+export type AdminLoginResponse = z.infer<typeof AdminLoginResponse>;
+export type AdminMfaVerifyRequest = z.infer<typeof AdminMfaVerifyRequest>;
+export type AdminSession = z.infer<typeof AdminSession>;
+export type Branch = z.infer<typeof Branch>;
+export type BranchCreateRequest = z.infer<typeof BranchCreateRequest>;
+export type EnrollmentCodeCreateRequest = z.infer<typeof EnrollmentCodeCreateRequest>;
+export type EnrollmentCodeResponse = z.infer<typeof EnrollmentCodeResponse>;
+export type DeviceEnrollRequest = z.infer<typeof DeviceEnrollRequest>;
+export type DeviceEnrollResponse = z.infer<typeof DeviceEnrollResponse>;
+export type DeviceTokenRequest = z.infer<typeof DeviceTokenRequest>;
+export type DeviceToken = z.infer<typeof DeviceToken>;
+export type DeviceConfig = z.infer<typeof DeviceConfig>;
+export type Device = z.infer<typeof Device>;
+export type DeviceHeartbeatRequest = z.infer<typeof DeviceHeartbeatRequest>;
+export type OperatorCreateRequest = z.infer<typeof OperatorCreateRequest>;
+export type OperatorSession = z.infer<typeof OperatorSession>;
+export type CategoryUpsert = z.infer<typeof CategoryUpsert>;
+export type ProductCreateRequest = z.infer<typeof ProductCreateRequest>;
+export type ProductUpdateRequest = z.infer<typeof ProductUpdateRequest>;
+export type PriceSetRequest = z.infer<typeof PriceSetRequest>;
+export type StockAdjustRequest = z.infer<typeof StockAdjustRequest>;
+export type CatalogPayload = z.infer<typeof CatalogPayload>;
+export type SignedCatalog = z.infer<typeof SignedCatalog>;
+export type QuoteRequest = z.infer<typeof QuoteRequest>;
+export type Quote = z.infer<typeof Quote>;
+export type OrderItem = z.infer<typeof OrderItem>;
+export type Order = z.infer<typeof Order>;
+export type Payment = z.infer<typeof Payment>;
+export type PaymentIntentRequest = z.infer<typeof PaymentIntentRequest>;
+export type PaymentMethod = z.infer<typeof PaymentMethod>;
+export type PaymentStatus = z.infer<typeof PaymentStatus>;
+export type OrderStatus = z.infer<typeof OrderStatus>;
+export type DeviceMode = z.infer<typeof DeviceMode>;
+export type MembershipRole = z.infer<typeof MembershipRole>;
+export type SimulationScenario = z.infer<typeof SimulationScenario>;
+export type AuditEvent = z.infer<typeof AuditEvent>;
+export type ApiError = z.infer<typeof ApiError>;
+export type ErrorCode = z.infer<typeof ErrorCode>;

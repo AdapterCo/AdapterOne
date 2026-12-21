@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "accessCode": {
+      "type": "string",
+      "pattern": "^\\d{6,12}$"
+    }
+  },
+  "required": [
+    "accessCode"
+  ],
+  "additionalProperties": false
+}

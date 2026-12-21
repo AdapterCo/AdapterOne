@@ -1,0 +1,28 @@
+{
+  "name": "adapter-one-design-tokens",
+  "version": "1.0.0",
+  "color": {
+    "ink": "#172826",
+    "secondaryText": "#657570",
+    "muted": "#7C8C85",
+    "brandPrimary": "#176C53",
+    "brandHover": "#115A45",
+    "brandNavigation": "#142F29",
+    "brandDeep": "#112E29",
+    "brandAccent": "#B8E377",
+    "canvas": "#F4F6F2",
+    "surface": "#FFFFFF",
+    "kioskCanvas": "#FCF9F1",
+    "border": "#E2E8E1",
+    "positiveBg": "#E4F3E5",
+    "positiveInk": "#216E47",
+    "cautionBg": "#FFF2D8",
+    "cautionInk": "#946323",
+    "dangerBg": "#FFF0ED",
+    "dangerInk": "#A9433B",
+    "neutralBg": "#EDF0ED"
+  },
+  "spacing": [4, 8, 12, 16, 20, 24, 32, 40, 48, 64],
+  "radius": { "field": 8, "button": 10, "card": 14, "dialog": 18 },
+  "typography": { "fontFamily": "Inter, Segoe UI, system-ui, sans-serif" }
+}

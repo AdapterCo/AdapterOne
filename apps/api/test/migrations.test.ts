@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+// Applied migrations are immutable: the runner refuses to start when a file's checksum differs from the
+// one recorded in schema_migrations (MIGRATION_CHECKSUM_MISMATCH). Any change — even a comment or a
+// product rename — must go into a NEW migration. Add the hash of each new file here once it is applied.
+const FROZEN: Record<string, string> = {
+  '0001_init.sql': '4006d83eb3d6307099543d2f786fcf76ea96fbe8fd03e76aa3a7ede6138a5f16',
+  '0002_rls_grants.sql': '80cc63bd23fce4c6a7d94034839e78cf0116aca9991fb60e26ed496be46a13e3',
+  '0003_shifts.sql': '6eaab241df19e7213e36f9b1f841e41e16b2681474743e25ff6b985bb50cedb5',
+};
+
+const dir = fileURLToPath(new URL('../../migrations/', import.meta.url));
+
+test('applied migrations are never edited in place', () => {
+  for (const [file, hash] of Object.entries(FROZEN)) {
+    const actual = createHash('sha256').update(readFileSync(dir + file, 'utf8')).digest('hex');
+    assert.equal(actual, hash, `${file} changed after being applied; create a new migration instead`);
+  }
+});
+
+test('every migration file is registered as frozen', () => {
+  const files = readdirSync(dir).filter(f => f.endsWith('.sql')).sort();
+  assert.deepEqual(files, Object.keys(FROZEN).sort(), 'register the hash of new migrations in FROZEN');
+});

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Adapter One</title><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script></head>
+<body>
+<div class="demo-bar">AMBIENTE DE DEMONSTRAÇÃO · NENHUMA COBRANÇA REAL</div>
+<header><div class="brand"><div class="mark">a.</div><div><strong>ADAPTER</strong><span>ONE</span></div></div><div id="store-info"></div><button id="logout" class="quiet" hidden>Sair</button></header>
+<main id="login" class="login"><section class="login-panel"><p class="eyebrow">ADAPTER CO</p><h1>Autoatendimento e PDV</h1><p>Acesse o terminal de demonstração com o código exibido no console do servidor.</p><form id="login-form"><label for="code">Código de acesso</label><input id="code" name="code" required autocomplete="off" type="password" maxlength="64"><button class="primary" type="submit">Acessar terminal</button></form></section></main>
+<main id="terminal" hidden>
+<div class="workspace"><section class="catalog"><div class="heading"><div><p class="eyebrow" id="mode-label"></p><h1 id="headline">Monte seu pedido</h1><p>Escolha seus produtos favoritos.</p></div><button class="quiet" id="history" hidden>Pedidos</button></div>
+<div class="filters" id="categories"></div>
+<form id="search-form"><label class="sr-only" for="search">Buscar produto ou código de barras</label><input id="search" placeholder="Buscar produto ou código de barras" autocomplete="off"></form><div id="products" class="products"></div></section>
+<aside class="cart"><h2>Seu pedido <span id="count" class="count">0</span></h2><div id="cart-list"></div><div class="cart-footer"><div class="total"><span>Total</span><strong id="total">R$ 0,00</strong></div><button class="primary" id="checkout" disabled>Finalizar pedido</button><button class="quiet" id="clear">Limpar carrinho</button></div></aside></div>
+<section id="order-panel" class="overlay" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="order-title"><p class="eyebrow">PAGAMENTO SIMULADO</p><h2 id="order-title">Finalizar pedido</h2><div id="order-content"></div></div></section>
+<section id="history-panel" class="overlay" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="history-title"><h2 id="history-title">Pedidos do terminal</h2><div id="history-content"></div><button class="quiet" id="close-history">Fechar</button></div></section>
+</main><p id="notice" role="status" aria-live="polite" hidden></p>
+</body></html>
