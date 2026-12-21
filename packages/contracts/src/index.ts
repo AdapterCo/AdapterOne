@@ -151,12 +151,25 @@ export const DeviceHeartbeatRequest = z.strictObject({
 export const OperatorCreateRequest = z.strictObject({
   name: z.string().trim().min(2).max(80),
   branchId: Uuid.nullable(),
-  /** Staff access code for PDV sign-in (not a card PIN). Stored as scrypt hash. */
+  /** Staff access code for PDV sign-in (not a card PIN). Stored only as a keyed HMAC, never returned. */
   accessCode: z.string().regex(/^\d{6,12}$/),
 });
 export const OperatorSignInRequest = z.strictObject({ accessCode: z.string().regex(/^\d{6,12}$/) });
 export const OperatorSession = z.object({ operatorToken: z.string(), operatorName: z.string(), expiresAt: IsoDateTime });
 export const Shift = z.object({ id: Uuid, branchId: Uuid, deviceId: Uuid, operatorId: Uuid, status: z.enum(['OPEN', 'CLOSED']), openedAt: IsoDateTime, closedAt: IsoDateTime.nullable() });
+/** STAFF-003 listing. The access code is never part of any response. */
+export const Operator = z.object({
+  id: Uuid, name: z.string(), branchId: Uuid.nullable(), branchName: z.string().nullable(),
+  status: z.enum(['ACTIVE', 'DISABLED']), createdAt: IsoDateTime, activeSessions: z.number().int().nonnegative(), openShiftId: Uuid.nullable(),
+});
+/** SHIFT-002: only CONFIRMED payments are money received; amounts are integer centavos. */
+export const ShiftSummary = z.object({
+  shift: Shift.extend({ operatorName: z.string(), deviceName: z.string(), branchName: z.string(), closedByUserId: Uuid.nullable() }),
+  orders: z.object({ paid: z.number().int(), cancelled: z.number().int(), uncertain: z.number().int(), open: z.number().int(), refunds: z.number().int() }),
+  payments: z.array(z.object({ method: z.enum(['PIX', 'DEBIT', 'CREDIT']), count: z.number().int(), amountMinor: z.number().int(), simulated: z.boolean() })),
+  receivedMinor: z.number().int(),
+  includesSimulated: z.boolean(),
+});
 
 // ---------- catalog ----------
 export const CategoryUpsert = z.strictObject({

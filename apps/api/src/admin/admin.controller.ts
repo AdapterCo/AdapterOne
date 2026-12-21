@@ -59,6 +59,27 @@ export class AdminController {
     return this.devices.revoke(p, uuidParam(id), String(r.id));
   }
 
+  @Get('operators') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  listOperators(@Principal() p: TenantAdmin) { return this.devices.listOperators(p); }
+
+  @Post('operators/:id/disable') @HttpCode(200) @Roles('OWNER', 'MANAGER')
+  disableOperator(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
+    return this.devices.setOperatorStatus(p, uuidParam(id), 'DISABLED', String(r.id));
+  }
+
+  @Post('operators/:id/enable') @HttpCode(200) @Roles('OWNER', 'MANAGER')
+  enableOperator(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
+    return this.devices.setOperatorStatus(p, uuidParam(id), 'ACTIVE', String(r.id));
+  }
+
+  @Get('shifts/:id/summary') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  shiftSummary(@Principal() p: TenantAdmin, @Param('id') id: string) { return this.shifts.summary(p, uuidParam(id)); }
+
+  @Post('shifts/:id/close') @HttpCode(200) @Roles('OWNER', 'MANAGER')
+  closeShift(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
+    return this.shifts.adminClose(p, uuidParam(id), String(r.id));
+  }
+
   @Post('operators') @Roles('OWNER', 'MANAGER')
   createOperator(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
     return this.devices.createOperator(p, parse(OperatorCreateRequest, b), String(r.id));

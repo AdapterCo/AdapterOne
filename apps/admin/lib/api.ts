@@ -47,6 +47,7 @@ const MESSAGES: Record<string, string> = {
   NOT_FOUND: 'Registro não encontrado.',
   CONFLICT: 'Conflito com um registro existente.',
   VERSION_CONFLICT: 'O registro foi alterado por outra pessoa. Recarregue a página.',
+  PAYMENT_BLOCKED: 'Há pagamento pendente ou incerto neste PDV. Resolva em Incidentes antes de encerrar o turno.',
   INSUFFICIENT_STOCK: 'Estoque insuficiente (o ajuste ficaria abaixo do reservado).',
   RATE_LIMITED: 'Muitas tentativas. Aguarde um pouco.',
   UNAUTHENTICATED: 'Credenciais inválidas.',

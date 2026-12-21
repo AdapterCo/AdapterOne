@@ -23,7 +23,7 @@ const schemas: Record<string, z.ZodType> = {
   PriceSetRequest: C.PriceSetRequest, StockAdjustRequest: C.StockAdjustRequest, CatalogPayload: C.CatalogPayload,
   SignedCatalog: C.SignedCatalog, QuoteRequest: C.QuoteRequest, Quote: C.Quote, OrderCreateRequest: C.OrderCreateRequest,
   Order: C.Order, Payment: C.Payment, PaymentIntentRequest: C.PaymentIntentRequest, AuditEvent: C.AuditEvent,
-  Shift: C.Shift,
+  Shift: C.Shift, Operator: C.Operator, ShiftSummary: C.ShiftSummary,
 };
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -59,7 +59,11 @@ const paths = {
   '/v1/admin/shifts': { get: op({ summary: 'List POS shifts for operational audit', security: 'admin', ok: 'Shift' }) },
   '/v1/admin/devices/enrollment-codes': { post: op({ summary: 'Create one-time enrollment code (OWNER/MANAGER)', security: 'admin', body: 'EnrollmentCodeCreateRequest', ok: 'EnrollmentCodeResponse', status: '201' }) },
   '/v1/admin/devices/{id}/revoke': { post: op({ summary: 'Revoke device credentials immediately', security: 'admin', ok: 'Device', params: [idParam()] }) },
-  '/v1/admin/operators': { post: op({ summary: 'Create PDV operator', security: 'admin', body: 'OperatorCreateRequest', ok: null, status: '201' }) },
+  '/v1/admin/operators': { get: op({ summary: 'List PDV operators (never returns access codes)', security: 'admin', ok: 'Operator' }), post: op({ summary: 'Create PDV operator', security: 'admin', body: 'OperatorCreateRequest', ok: null, status: '201' }) },
+  '/v1/admin/operators/{id}/disable': { post: op({ summary: 'Block operator and revoke live sessions (OWNER/MANAGER)', security: 'admin', ok: null, params: [idParam()] }) },
+  '/v1/admin/operators/{id}/enable': { post: op({ summary: 'Unblock operator (OWNER/MANAGER)', security: 'admin', ok: null, params: [idParam()] }) },
+  '/v1/admin/shifts/{id}/summary': { get: op({ summary: 'Shift sales summary: confirmed totals per method, uncertain orders separate', security: 'admin', ok: 'ShiftSummary', params: [idParam()] }) },
+  '/v1/admin/shifts/{id}/close': { post: op({ summary: 'Administrative shift close; refused while a payment is uncertain', security: 'admin', ok: 'Shift', params: [idParam()] }) },
   '/v1/admin/categories': { get: op({ summary: 'List categories', security: 'admin', ok: null }), post: op({ summary: 'Create category', security: 'admin', body: 'CategoryUpsert', ok: null, status: '201' }) },
   '/v1/admin/products': { get: op({ summary: 'List products with variants, prices and stock', security: 'admin', ok: null }), post: op({ summary: 'Create product with variants', security: 'admin', body: 'ProductCreateRequest', ok: null, status: '201' }) },
   '/v1/admin/products/{id}': { patch: op({ summary: 'Update product (optimistic version)', security: 'admin', body: 'ProductUpdateRequest', ok: null, params: [idParam()] }) },

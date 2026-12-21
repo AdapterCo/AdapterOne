@@ -199,6 +199,9 @@ Antes de implementar:
 | 2026-12-20 | Claude | Migration aplicada não pode ser editada | F2; DATA, INFRA | `0001_init.sql` restaurada, `test/migrations.test.ts`, `.gitattributes` | Dev DB voltou a iniciar e aplicou `0003_shifts.sql`; teste de hash congelado | Corrigido localmente |
 | 2026-12-20 | Claude | Layout do terminal em celular | F3; KUI-005, KUI-009 | `sale_screen.dart` (cabeçalho em Wrap), `checkout.dart` (seletor) | Overflow de 84 px e 22 px eliminados; conferido no moto g 20 | Corrigido localmente |
 | 2026-12-20 | Claude | E2E manual em Android físico | F2/F3; KSEL, PAY-008 | APK debug `apps/terminal` | Venda Pix simulada aprovada; pagamento incerto bloqueado até consulta ao provedor e liberado sem nova cobrança | Validado em dispositivo (simulação) |
+| 2026-12-21 | Claude | Resumo de vendas por turno | F3; SHIFT-002 | `0004_shift_orders.sql` (pedido do PDV vinculado ao turno por FK composta), `shift.service.ts`, `GET /v1/admin/shifts/:id/summary`, tela `/shifts/[id]` | Só pagamentos CONFIRMED entram no recebido; incertos contados à parte; venda de totem fora do turno; teste cross-tenant 404; API 41/41 | Implementado localmente |
+| 2026-12-21 | Claude | Bloquear/desbloquear operador e revogar sessões | F2; STAFF-003 | `devices.service.ts`, rotas `/v1/admin/operators` (GET, disable, enable), tela `/operators` | Bloqueio revoga sessões na hora (token do operador passa a 401) e impede novo login; código de acesso nunca retorna; auditoria OPERATOR_DISABLED/ENABLED | Implementado localmente |
+| 2026-12-21 | Claude | Encerramento de turno pela administração | F3; SHIFT-001, STAFF-003 | `POST /v1/admin/shifts/:id/close`, ação na tela do turno | Recusado com PAYMENT_BLOCKED se houver pagamento incerto no PDV; registra `closed_by_user_id` e SHIFT_CLOSED_BY_ADMIN; validado no One Manager (bloqueio, fechamento, desbloqueio) | Implementado localmente |
 
 ## Decisões pendentes / bloqueios externos
 

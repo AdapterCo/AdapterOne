@@ -53,3 +53,28 @@ sem nova cobrança, pediu atendente após 30 s; a consulta ao provedor pela API 
 
 **Não validado:** PayGo/PPC930/PSP (bloqueado), Docker Compose e CI (sem Docker; repositório sem commits),
 build release Android assinado, turno do PDV em aparelho físico.
+
+
+## Turnos e operadores — SHIFT-002 e STAFF-003 (2026-12-21)
+
+**Implementado:** migration `0004_shift_orders.sql` (pedido do PDV guarda o turno; FK composta
+`(tenant_id, shift_id)`; CHECK impede turno em venda de totem), resumo do turno, listagem e bloqueio de
+operadores com revogação imediata de sessões, e encerramento de turno pela administração com a mesma trava
+do PDV (não encerra com pagamento pendente ou incerto).
+
+**Testes automáticos:** fundação 11/11, contracts 6/6, payment-adapters 5/5, peripheral-adapters 4/4,
+simulador 3/3, API 41/41. Os 3 novos em `staff-shifts.test.ts` cobrem: totais por forma só com CONFIRMED,
+venda de totem excluída, pedido cancelado contado à parte, 404 entre empresas; bloqueio com token 401,
+login recusado, fechamento administrativo e desbloqueio; e fechamento recusado com pagamento incerto.
+`pnpm typecheck` e `next build` sem erros; OpenAPI regenerado (39 caminhos).
+
+**Manual no One Manager (dev local, simulação):** turno com Pix R$ 11,90 + Débito R$ 49,80; o resumo mostrou
+R$ 61,70 recebidos e o aviso de pagamentos simulados. Bloquear o operador encerrou 1 sessão; o turno ficou
+aberto até o fechamento pela tela do turno ("encerrado … pela administração"); a auditoria registrou
+OPERATOR_DISABLED e SHIFT_CLOSED_BY_ADMIN; o desbloqueio restaurou o acesso.
+
+**Observação do teste:** cliques disparados por script injetado no navegador de teste chegam com
+`origin: null` e o Next recusa a Server Action (proteção CSRF funcionando); cliques reais funcionam.
+
+**Não validado:** estes fluxos no PDV físico (Windows/Android). SHIFT-002 e STAFF-003 continuam
+`PENDENTE_VALIDACAO_COMERCIAL` no BACKLOG até aceite.

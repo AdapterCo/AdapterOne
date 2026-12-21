@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { api } from '@/lib/api';
 import { when } from '@/lib/format';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -29,7 +30,7 @@ export default async function ShiftsPage({ searchParams }: { searchParams: Promi
       </form>
       <div className="card">
         <table>
-          <thead><tr><th>Loja</th><th>Dispositivo</th><th>Operador</th><th>Status</th><th>Início</th><th>Encerramento</th></tr></thead>
+          <thead><tr><th>Loja</th><th>Dispositivo</th><th>Operador</th><th>Status</th><th>Início</th><th>Encerramento</th><th></th></tr></thead>
           <tbody>
             {shifts.map(s => (
               <tr key={s.id}>
@@ -39,9 +40,10 @@ export default async function ShiftsPage({ searchParams }: { searchParams: Promi
                 <td><StatusBadge tone={s.status === 'OPEN' ? 'ok' : 'neutral'} label={s.status === 'OPEN' ? 'Aberto' : 'Fechado'} /></td>
                 <td>{when(s.openedAt)}</td>
                 <td>{s.closedAt ? when(s.closedAt) : <span className="muted">Em andamento</span>}</td>
+                <td><Link href={`/shifts/${s.id}`}>Resumo</Link></td>
               </tr>
             ))}
-            {shifts.length === 0 && <tr><td colSpan={6} className="empty">Nenhum turno registrado.</td></tr>}
+            {shifts.length === 0 && <tr><td colSpan={7} className="empty">Nenhum turno registrado.</td></tr>}
           </tbody>
         </table>
       </div>

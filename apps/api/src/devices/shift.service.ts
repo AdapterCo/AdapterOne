@@ -27,6 +27,70 @@ export class ShiftService {
     })));
   }
 
+  /**
+   * SHIFT-002: sales summary of one shift. Only CONFIRMED payments count as received money; uncertain
+   * orders are reported separately and never added to totals. Amounts are integer centavos.
+   */
+  async summary(p: TenantAdmin, shiftId: string) {
+    return this.db.tx({ tenantId: p.tenantId }, async c => {
+      const s = (await c.query(
+        `SELECT s.*, o.name AS operator_name, d.name AS device_name, b.name AS branch_name
+         FROM operator_shifts s
+         JOIN operators o ON o.tenant_id = s.tenant_id AND o.id = s.operator_id
+         JOIN devices d ON d.tenant_id = s.tenant_id AND d.id = s.device_id
+         JOIN branches b ON b.tenant_id = s.tenant_id AND b.id = s.branch_id
+         WHERE s.tenant_id = $1 AND s.id = $2`, [p.tenantId, shiftId])).rows[0];
+      if (!s) throw notFound();
+      const byStatus = Object.fromEntries((await c.query(
+        `SELECT status, count(*)::int AS n FROM orders WHERE tenant_id = $1 AND shift_id = $2 GROUP BY status`,
+        [p.tenantId, shiftId])).rows.map(r => [r.status as string, r.n as number]));
+      const methods = (await c.query(
+        `SELECT pay.method, count(*)::int AS n, sum(pay.amount_minor)::bigint AS amount, bool_or(pay.simulated) AS simulated
+         FROM payments pay JOIN orders o ON o.tenant_id = pay.tenant_id AND o.id = pay.order_id
+         WHERE o.tenant_id = $1 AND o.shift_id = $2 AND pay.status = 'CONFIRMED'
+         GROUP BY pay.method ORDER BY pay.method`, [p.tenantId, shiftId])).rows
+        .map(r => ({ method: r.method as string, count: r.n as number, amountMinor: Number(r.amount), simulated: r.simulated as boolean }));
+      const count = (...st: string[]) => st.reduce((a, k) => a + (byStatus[k] ?? 0), 0);
+      return {
+        shift: {
+          ...view(s), operatorName: s.operator_name, deviceName: s.device_name, branchName: s.branch_name,
+          closedByUserId: s.closed_by_user_id ?? null,
+        },
+        orders: {
+          paid: count('PAID'),
+          cancelled: count('CANCELLED'),
+          uncertain: count('PAYMENT_PENDING', 'PAYMENT_UNKNOWN'),
+          open: count('DRAFT', 'RESERVED', 'AWAITING_PAYMENT'),
+          refunds: count('REFUND_PENDING', 'REFUNDED'),
+        },
+        payments: methods,
+        receivedMinor: methods.reduce((a, m) => a + m.amountMinor, 0),
+        includesSimulated: methods.some(m => m.simulated),
+      };
+    });
+  }
+
+  /**
+   * STAFF-003: an administrator may close a shift (e.g. the operator was blocked or left). The same
+   * financial rule applies: never close while a payment on that POS is pending or uncertain.
+   */
+  async adminClose(p: TenantAdmin, shiftId: string, cid: string) {
+    return this.db.tx({ tenantId: p.tenantId, userId: p.userId }, async c => {
+      const s = (await c.query(`SELECT * FROM operator_shifts WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, [p.tenantId, shiftId])).rows[0];
+      if (!s) throw notFound();
+      if (s.status !== 'OPEN') throw new AppError('CONFLICT', 409, 'Shift is already closed');
+      const uncertain = (await c.query(
+        `SELECT 1 FROM orders WHERE tenant_id = $1 AND device_id = $2 AND status IN ('PAYMENT_PENDING', 'PAYMENT_UNKNOWN') LIMIT 1`,
+        [p.tenantId, s.device_id])).rowCount;
+      if (uncertain) throw new AppError('PAYMENT_BLOCKED', 409, 'Reconcile pending payments before closing the shift');
+      const row = (await c.query(
+        `UPDATE operator_shifts SET status = 'CLOSED', closed_at = now(), closed_by_user_id = $3
+         WHERE tenant_id = $1 AND id = $2 RETURNING *`, [p.tenantId, shiftId, p.userId])).rows[0];
+      await this.audit.record(c, p.tenantId, { type: 'USER', id: p.userId }, 'SHIFT_CLOSED_BY_ADMIN', 'operator_shift', shiftId, cid, { operatorId: s.operator_id });
+      return view(row);
+    });
+  }
+
   async current(p: DevicePrincipal, operatorToken: unknown) {
     if (p.mode !== 'PDV') throw new AppError('FORBIDDEN', 403, 'Shifts are only available on POS devices');
     return this.db.tx({ tenantId: p.tenantId }, async c => {

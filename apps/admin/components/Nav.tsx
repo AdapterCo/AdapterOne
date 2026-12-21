@@ -9,6 +9,7 @@ const ITEMS = [
   ['/catalog', 'Catálogo'],
   ['/devices', 'Dispositivos'],
   ['/shifts', 'Turnos'],
+  ['/operators', 'Operadores'],
   ['/branches', 'Lojas'],
   ['/audit', 'Auditoria'],
 ] as const;

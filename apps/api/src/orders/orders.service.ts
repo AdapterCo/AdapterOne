@@ -79,7 +79,7 @@ export class OrdersService {
       try {
         return await this.db.tx({ tenantId: p.tenantId }, async c => {
           const operatorId = await this.devices.resolveOperator(c, p, operatorToken);
-          await this.requireOpenShift(c, p, operatorId);
+          const shiftId = await this.requireOpenShift(c, p, operatorId);
           const prior = (await c.query('SELECT * FROM orders WHERE device_id = $1 AND idempotency_key = $2', [p.deviceId, key])).rows[0];
           if (prior) {
             if (!(prior.request_fingerprint as Buffer).equals(fingerprint)) throw new AppError('IDEMPOTENCY_CONFLICT', 409);
@@ -107,9 +107,9 @@ export class OrdersService {
              RETURNING last_number`, [p.tenantId, p.branchId, day])).rows[0].last_number as number;
           const o = (await c.query(
             `INSERT INTO orders(tenant_id, branch_id, device_id, channel, operator_id, status, total_minor, idempotency_key,
-               request_fingerprint, service_number, business_date, catalog_version)
-             VALUES ($1,$2,$3,$4,$5,'AWAITING_PAYMENT',$6,$7,$8,$9,$10,$11) RETURNING *`,
-            [p.tenantId, p.branchId, p.deviceId, p.mode, operatorId, q.totalMinor, key, fingerprint, num, day, q.catalogVersion])).rows[0];
+               request_fingerprint, service_number, business_date, catalog_version, shift_id)
+             VALUES ($1,$2,$3,$4,$5,'AWAITING_PAYMENT',$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+            [p.tenantId, p.branchId, p.deviceId, p.mode, operatorId, q.totalMinor, key, fingerprint, num, day, q.catalogVersion, shiftId])).rows[0];
           let lineNo = 0;
           for (const l of q.items) {
             await c.query(
@@ -134,14 +134,16 @@ export class OrdersService {
     throw new AppError('CONFLICT', 409);
   }
 
-  private async requireOpenShift(c: Client, p: DevicePrincipal, operatorId: string | null) {
-    if (p.mode !== 'PDV') return;
+  /** Returns the open shift id for POS sales (null for kiosk); locks it FOR SHARE against a concurrent close. */
+  private async requireOpenShift(c: Client, p: DevicePrincipal, operatorId: string | null): Promise<string | null> {
+    if (p.mode !== 'PDV') return null;
     const open = (await c.query(
-      `SELECT 1 FROM operator_shifts
+      `SELECT id FROM operator_shifts
        WHERE tenant_id = $1 AND device_id = $2 AND operator_id = $3 AND status = 'OPEN' FOR SHARE`,
       [p.tenantId, p.deviceId, operatorId],
-    )).rowCount;
+    )).rows[0];
     if (!open) throw new AppError('SHIFT_REQUIRED', 409, 'Open a shift before starting a sale');
+    return open.id as string;
   }
 
   private actor(p: DevicePrincipal, operatorId: string | null): Actor {

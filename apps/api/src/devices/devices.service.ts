@@ -85,6 +85,42 @@ export class DevicesService {
     });
   }
 
+  /** STAFF-003: operators with branch, status, live sessions and any open shift. Never returns access codes. */
+  async listOperators(p: TenantAdmin) {
+    return this.db.tx({ tenantId: p.tenantId }, async c => (await c.query(
+      `SELECT o.id, o.name, o.branch_id, b.name AS branch_name, o.status, o.created_at,
+              (SELECT count(*)::int FROM operator_sessions s
+                WHERE s.tenant_id = o.tenant_id AND s.operator_id = o.id AND s.revoked_at IS NULL AND s.expires_at > now()) AS active_sessions,
+              (SELECT sh.id FROM operator_shifts sh
+                WHERE sh.tenant_id = o.tenant_id AND sh.operator_id = o.id AND sh.status = 'OPEN' LIMIT 1) AS open_shift_id
+       FROM operators o LEFT JOIN branches b ON b.tenant_id = o.tenant_id AND b.id = o.branch_id
+       WHERE o.tenant_id = $1 ORDER BY o.name`, [p.tenantId])).rows.map(r => ({
+      id: r.id as string, name: r.name as string, branchId: (r.branch_id as string | null) ?? null, branchName: (r.branch_name as string | null) ?? null,
+      status: r.status as string, createdAt: (r.created_at as Date).toISOString(),
+      activeSessions: r.active_sessions as number, openShiftId: (r.open_shift_id as string | null) ?? null,
+    })));
+  }
+
+  /**
+   * STAFF-003: block/unblock an operator. Blocking revokes every live session at once; resolveOperator
+   * also rejects non-ACTIVE operators, so an in-flight token stops working on its next request.
+   * An open shift is left OPEN (it may hold financial pending items) for a manager to close.
+   */
+  async setOperatorStatus(p: TenantAdmin, operatorId: string, status: 'ACTIVE' | 'DISABLED', cid: string) {
+    return this.db.tx({ tenantId: p.tenantId, userId: p.userId }, async c => {
+      const row = (await c.query(`UPDATE operators SET status = $2 WHERE tenant_id = $3 AND id = $1 RETURNING id, name, status`, [operatorId, status, p.tenantId])).rows[0];
+      if (!row) throw notFound();
+      let revoked = 0;
+      if (status === 'DISABLED') {
+        revoked = (await c.query(
+          `UPDATE operator_sessions SET revoked_at = now() WHERE tenant_id = $1 AND operator_id = $2 AND revoked_at IS NULL`,
+          [p.tenantId, operatorId])).rowCount ?? 0;
+      }
+      await this.audit.record(c, p.tenantId, { type: 'USER', id: p.userId }, status === 'DISABLED' ? 'OPERATOR_DISABLED' : 'OPERATOR_ENABLED', 'operator', operatorId, cid, { revokedSessions: revoked });
+      return { id: row.id as string, name: row.name as string, status: row.status as string, revokedSessions: revoked };
+    });
+  }
+
   // ---------- device lifecycle ----------
   async enroll(b: DeviceEnrollRequest, ip: string, cid: string) {
     this.limiter.hit(`enroll:ip:${ip}`, 10, 60_000);

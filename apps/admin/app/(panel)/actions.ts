@@ -95,6 +95,24 @@ export async function createOperator(_: ActionResult | null, d: FormData) {
   });
 }
 
+export async function setOperatorStatus(_: ActionResult | null, d: FormData) {
+  return run('/operators', async () => {
+    const block = s(d, 'status') === 'DISABLED';
+    const r = await api<{ revokedSessions: number }>('POST', `/v1/admin/operators/${encodeURIComponent(s(d, 'id'))}/${block ? 'disable' : 'enable'}`);
+    return block ? `Operador bloqueado. ${r.revokedSessions} sessão(ões) encerrada(s).` : 'Operador desbloqueado.';
+  });
+}
+
+export async function closeShift(_: ActionResult | null, d: FormData) {
+  const id = s(d, 'id');
+  return run(`/shifts/${encodeURIComponent(id)}`, async () => {
+    await api('POST', `/v1/admin/shifts/${encodeURIComponent(id)}/close`);
+    revalidatePath('/shifts');
+    revalidatePath('/operators');
+    return 'Turno encerrado pela administração.';
+  });
+}
+
 export async function queryPayment(_: ActionResult | null, d: FormData) {
   return run('/incidents', async () => {
     const r = await api('POST', `/v1/admin/payments/${encodeURIComponent(s(d, 'paymentId'))}/query`);
