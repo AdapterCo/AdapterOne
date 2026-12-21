@@ -37,6 +37,7 @@ class CatalogProduct {
     this.mayContain = const [],
     this.nutrition,
     this.availability = const [],
+    this.featured = false,
   });
   final String id;
   final String categoryId;
@@ -55,16 +56,37 @@ class CatalogProduct {
   final List<AvailabilityWindow> availability;
   bool availableAt(DateTime local) => isAvailableAt(availability, local);
 
+  /// KUI-007: marked by the establishment.
+  final bool featured;
+
   bool get hasAllergenWarning => allergens.isNotEmpty || mayContain.isNotEmpty;
   bool get hasConsumerInfo => hasAllergenWarning || nutrition != null || description.isNotEmpty;
 }
 
 class Catalog {
-  Catalog({required this.version, required this.issuedAt, required this.categories, required this.products});
+  Catalog({required this.version, required this.issuedAt, required this.categories, required this.products, this.bestSellerIds = const []});
   final int version;
   final DateTime issuedAt;
   final List<CatalogCategory> categories;
   final List<CatalogProduct> products;
+
+  /// KUI-007: computed by the server from paid orders at this branch, best first.
+  final List<String> bestSellerIds;
+
+  List<CatalogProduct> get featured => products.where((p) => p.featured).toList();
+
+  /// Best sellers in server order, skipping ids not in this catalog.
+  List<CatalogProduct> get bestSellers => [
+        for (final id in bestSellerIds)
+          ?productById(id),
+      ];
+
+  CatalogProduct? productById(String id) {
+    for (final p in products) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
 
   static Catalog fromPayload(String payload) {
     final j = jsonDecode(payload) as Map<String, dynamic>;
@@ -86,6 +108,7 @@ class Catalog {
             mayContain: codesFromJson(p['mayContain']),
             nutrition: ProductNutrition.fromJson(p['nutrition']),
             availability: AvailabilityWindow.listFromJson(p['availability']),
+            featured: p['featured'] == true,
             variants: [
               for (final v in p['variants'] as List)
                 CatalogVariant(
@@ -98,6 +121,11 @@ class Catalog {
                 ),
             ],
           ),
+      ],
+      bestSellerIds: [
+        if (j['bestSellers'] is List)
+          for (final id in j['bestSellers'] as List)
+            if (id is String) id,
       ],
     );
   }

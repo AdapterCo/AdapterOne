@@ -50,6 +50,11 @@ async function windowsByProduct(c: Client) {
   return m;
 }
 
+/** KUI-007: "Mais pedidos" = paid units at this branch in the last 30 days, at least this many, top 6. */
+const BEST_SELLER_MIN_UNITS = 3;
+const BEST_SELLER_DAYS = 30;
+const BEST_SELLER_MAX = 6;
+
 const productInfo = (row: Record<string, unknown>) => ({
   allergens: row.allergens as string[], mayContain: row.may_contain as string[], nutrition: nutritionOf(row),
 });
@@ -123,7 +128,7 @@ export class CatalogService {
       return products.map(pr => ({
         id: pr.id, categoryId: pr.category_id, name: pr.name, description: pr.description, active: pr.active,
         version: pr.version, updatedAt: iso(pr.updated_at), ...productInfo(pr),
-        channels: pr.channels as string[], availability: windows.get(pr.id) ?? [],
+        channels: pr.channels as string[], availability: windows.get(pr.id) ?? [], featured: pr.featured as boolean,
         variants: variants.filter(v => v.product_id === pr.id).map(v => ({
           id: v.id, sku: v.sku, barcode: v.barcode, name: v.name, active: v.active,
           prices: prices.filter(x => x.variant_id === v.id).map(x => ({ branchId: x.branch_id, amountMinor: x.amount_minor })),
@@ -138,9 +143,9 @@ export class CatalogService {
       if (!(await c.query('SELECT 1 FROM categories WHERE id = $1', [b.categoryId])).rowCount) throw notFound();
       try {
         const pr = (await c.query(
-          `INSERT INTO products(tenant_id, category_id, name, description, active, allergens, may_contain, channels, ${NUTRITION_COLUMNS.join(', ')})
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,${NUTRITION_COLUMNS.map((_, i) => '$' + (i + 9)).join(',')}) RETURNING id, version`,
-          [p.tenantId, b.categoryId, b.name, b.description, b.active, b.allergens, b.mayContain, b.channels, ...nutritionValues(b.nutrition)])).rows[0];
+          `INSERT INTO products(tenant_id, category_id, name, description, active, allergens, may_contain, channels, featured, ${NUTRITION_COLUMNS.join(', ')})
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,${NUTRITION_COLUMNS.map((_, i) => '$' + (i + 10)).join(',')}) RETURNING id, version`,
+          [p.tenantId, b.categoryId, b.name, b.description, b.active, b.allergens, b.mayContain, b.channels, b.featured, ...nutritionValues(b.nutrition)])).rows[0];
         await replaceWindows(c, p.tenantId, pr.id, b.availability);
         const variants = [];
         for (const v of b.variants) {
@@ -170,6 +175,7 @@ export class CatalogService {
       if (b.mayContain !== undefined) set('may_contain', b.mayContain);
       if (b.nutrition !== undefined) nutritionValues(b.nutrition).forEach((v, i) => set(NUTRITION_COLUMNS[i]!, v));
       if (b.channels !== undefined) set('channels', b.channels);
+      if (b.featured !== undefined) set('featured', b.featured);
       let r;
       try {
         r = (await c.query(
@@ -192,6 +198,7 @@ export class CatalogService {
       await this.audit.record(c, p.tenantId, this.actor(p), 'PRODUCT_UPDATED', 'product', id, cid, {
         version: r.version, ...(infoChanged.length ? { consumerInfoChanged: infoChanged } : {}),
         ...(b.channels !== undefined ? { channels: b.channels } : {}),
+        ...(b.featured !== undefined ? { featured: b.featured } : {}),
         ...(b.availability !== undefined ? { availability: b.availability } : {}),
       });
       return { id, version: r.version };
@@ -246,7 +253,7 @@ export class CatalogService {
       const version = (await c.query('SELECT version FROM catalog_versions WHERE branch_id = $1', [p.branchId])).rows[0]?.version ?? 0;
       const categories = (await c.query('SELECT id, name, sort_order FROM categories WHERE active ORDER BY sort_order, name')).rows;
       const rows = (await c.query(
-        `SELECT pr.id AS product_id, pr.category_id, pr.name AS product_name, pr.description, pr.allergens, pr.may_contain,
+        `SELECT pr.id AS product_id, pr.category_id, pr.name AS product_name, pr.description, pr.allergens, pr.may_contain, pr.featured,
                 ${NUTRITION_COLUMNS.map(col => 'pr.' + col).join(', ')},
                 v.id, v.sku, v.barcode, v.name, bp.amount_minor, COALESCE(sp.on_hand - sp.reserved, 0) AS available
          FROM products pr
@@ -258,19 +265,30 @@ export class CatalogService {
       // CAT-011: a device only receives products of its channel; time windows travel with the product.
       const windows = await windowsByProduct(c);
       const timezone = (await c.query('SELECT timezone FROM branches WHERE id = $1', [p.branchId])).rows[0].timezone as string;
-      const products = new Map<string, { id: string; categoryId: string; name: string; description: string; availability: AvailabilityWindow[]; variants: unknown[] } & ReturnType<typeof productInfo>>();
+      const products = new Map<string, { id: string; categoryId: string; name: string; description: string; availability: AvailabilityWindow[]; featured: boolean; variants: unknown[] } & ReturnType<typeof productInfo>>();
       for (const r of rows) {
         let pr = products.get(r.product_id);
         if (!pr) {
-          pr = { id: r.product_id, categoryId: r.category_id, name: r.product_name, description: r.description, ...productInfo(r), availability: windows.get(r.product_id) ?? [], variants: [] };
+          pr = { id: r.product_id, categoryId: r.category_id, name: r.product_name, description: r.description, ...productInfo(r), availability: windows.get(r.product_id) ?? [], featured: r.featured, variants: [] };
           products.set(r.product_id, pr);
         }
         pr.variants.push({ id: r.id, sku: r.sku, barcode: r.barcode, name: r.name, priceMinor: r.amount_minor, available: Number(r.available) });
       }
+      // KUI-007: aggregated paid units only (no customer data), restricted to products this device can see.
+      const best = (await c.query(
+        `SELECT v.product_id, SUM(oi.quantity)::int AS units
+         FROM order_items oi
+         JOIN orders o ON o.tenant_id = oi.tenant_id AND o.id = oi.order_id
+         JOIN variants v ON v.tenant_id = oi.tenant_id AND v.id = oi.variant_id
+         WHERE o.branch_id = $1 AND o.status = 'PAID' AND o.created_at > now() - make_interval(days => $2)
+         GROUP BY v.product_id HAVING SUM(oi.quantity) >= $3
+         ORDER BY units DESC, v.product_id`, [p.branchId, BEST_SELLER_DAYS, BEST_SELLER_MIN_UNITS])).rows;
+      const bestSellers = best.map(r => r.product_id as string).filter(id => products.has(id)).slice(0, BEST_SELLER_MAX);
       return {
         tenantId: p.tenantId, branchId: p.branchId, version: Number(version), issuedAt: new Date().toISOString(), timezone,
         categories: categories.map(x => ({ id: x.id, name: x.name, sortOrder: x.sort_order })),
         products: [...products.values()],
+        bestSellers,
       };
     });
     const json = JSON.stringify(payload);

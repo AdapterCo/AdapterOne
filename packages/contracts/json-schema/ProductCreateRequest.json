@@ -308,6 +308,10 @@
         ],
         "additionalProperties": false
       }
+    },
+    "featured": {
+      "default": false,
+      "type": "boolean"
     }
   },
   "required": [

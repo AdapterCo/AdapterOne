@@ -97,6 +97,15 @@ export async function updateProductAvailability(_: ActionResult | null, d: FormD
   });
 }
 
+/** KUI-007: shows the product under "Destaques" on terminals. */
+export async function toggleFeatured(_: ActionResult | null, d: FormData) {
+  return run('/catalog', async () => {
+    const featured = s(d, 'featured') === 'true';
+    await api('PATCH', `/v1/admin/products/${encodeURIComponent(s(d, 'id'))}`, { expectedVersion: Number(s(d, 'version')), featured });
+    return featured ? 'Produto em destaque nos terminais.' : 'Destaque removido.';
+  });
+}
+
 export async function toggleProduct(_: ActionResult | null, d: FormData) {
   return run('/catalog', async () => {
     await api('PATCH', `/v1/admin/products/${encodeURIComponent(s(d, 'id'))}`, {

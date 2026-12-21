@@ -179,3 +179,24 @@ salvamentos seguidos na mesma página funcionaram. Os dois produtos foram restau
 
 **Não validado:** caixa (PDV) em aparelho; app Windows; aparelho com fuso diferente da loja; feriados e exceções de
 data (fora do escopo desta entrega). CAT-011 continua `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Destaques e mais pedidos — KUI-007 parcial (2026-12-21)
+
+**Implementado:** migration `0009_featured.sql` (`products.featured`). O catálogo assinado leva o destaque de cada
+produto e `bestSellers`: IDs dos produtos com mais unidades em pedidos pagos da loja nos últimos 30 dias (mínimo 3
+unidades, até 6), só entre os produtos que o aparelho vê. One Manager com botão "★ Destacar" na lista do catálogo;
+terminal com filtros "★ Destaques" e "Mais pedidos" (só aparecem quando há itens) e estrela no cartão. Promoções
+dependem de preços promocionais (PRICE-002) e ficam pendentes. Decisões na ADR 0011.
+
+**Testes automáticos:** fundação 11/11, contracts 6/6, payment-adapters 5/5, peripheral-adapters 4/4, simulador 3/3,
+API 60/60 (2 novos em `product-featured.test.ts`: destaque salvo e levado no catálogo; mais pedidos ignora pedido não
+pago e abaixo do mínimo, soma variações do mesmo produto, ordena por unidades, retira produto fora do canal do aparelho
+e não mostra vendas de outra empresa). Terminal: `flutter analyze` sem problemas, `flutter test` 15/15 (catálogo
+antigo sem os campos; ordem do servidor mantida; ID desconhecido ignorado). Typecheck e `next build` sem erros.
+
+**E2E (One Manager + moto g 20, simulação):** "★ Destacar" no Veggie Garden mostrou a mensagem de sucesso e a estrela na
+lista. No celular, os filtros "★ Destaques" e "Mais pedidos" apareceram; Destaques listou só o Veggie Garden com a
+estrela; Mais pedidos listou Chicken Crispy e Batata crocante, os produtos com vendas simuladas dos testes anteriores.
+
+**Não validado:** caixa (PDV) e app Windows; atualização de mais pedidos durante uma sessão longa (a lista muda com o
+próximo catálogo). KUI-007 continua `PENDENTE_VALIDACAO_COMERCIAL`.

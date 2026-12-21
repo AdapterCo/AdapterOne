@@ -28,6 +28,10 @@ class _SaleScreenState extends State<SaleScreen> {
   final _barcodeFocus = FocusNode();
   final _search = TextEditingController();
   String? _categoryId;
+
+  /// Virtual categories (KUI-007); real category ids are UUIDs, so these cannot collide.
+  static const _featuredKey = '_featured';
+  static const _bestKey = '_best';
   bool _attract = true;
   bool _largeText = false;
   Timer? _idle;
@@ -209,7 +213,13 @@ class _SaleScreenState extends State<SaleScreen> {
     final catalog = s.catalog;
     if (_attract) return _AttractScreen(state: s, onStart: () => setState(() { _attract = false; _touch(); }));
     final categories = [...?catalog?.categories]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-    final products = searchCatalog(catalog?.products ?? const <CatalogProduct>[], query: _search.text, categoryId: _categoryId);
+    // KUI-007: "Destaques" and "Mais pedidos" are virtual categories over the same catalog.
+    final pool = switch (_categoryId) {
+      _featuredKey => catalog?.featured ?? const <CatalogProduct>[],
+      _bestKey => catalog?.bestSellers ?? const <CatalogProduct>[],
+      _ => catalog?.products ?? const <CatalogProduct>[],
+    };
+    final products = searchCatalog(pool, query: _search.text, categoryId: _categoryId == _featuredKey || _categoryId == _bestKey ? null : _categoryId);
     return MediaQuery(
       data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(_largeText ? 1.18 : 1.0)),
       child: Listener(
@@ -313,6 +323,10 @@ class _SaleScreenState extends State<SaleScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           children: [
             _chip('Tudo', _categoryId == null, () => setState(() => _categoryId = null)),
+            if (s.catalog?.featured.isNotEmpty ?? false)
+              _chip('★ Destaques', _categoryId == _featuredKey, () => setState(() => _categoryId = _featuredKey)),
+            if (s.catalog?.bestSellers.isNotEmpty ?? false)
+              _chip('Mais pedidos', _categoryId == _bestKey, () => setState(() => _categoryId = _bestKey)),
             for (final c in cats) _chip(c.name, _categoryId == c.id, () => setState(() => _categoryId = c.id)),
           ],
         ),
@@ -381,6 +395,10 @@ class _SaleScreenState extends State<SaleScreen> {
                   ),
                   const SizedBox(width: 8),
                   // KSEL-008: a real, declared warning is visible before opening the details.
+                  if (p.featured) ...[
+                    const Icon(Icons.star_rounded, color: Brand.cautionInk, size: 22, semanticLabel: 'Destaque'),
+                    const SizedBox(width: 4),
+                  ],
                   if (p.hasAllergenWarning) const Pill('Alergênicos', bg: Brand.cautionBg, fg: Brand.cautionInk, icon: Icons.warning_amber_rounded),
                   const Spacer(),
                   if (p.hasConsumerInfo)

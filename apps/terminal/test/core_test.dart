@@ -34,6 +34,25 @@ String _payload({int price = 2290, int available = 3}) => jsonEncode({
     });
 
 void main() {
+  test('featured and best sellers: old catalogs have none; server order kept; unknown ids skipped', () {
+    final old = Catalog.fromPayload(_payload());
+    expect([old.featured, old.bestSellers, old.products.single.featured], [isEmpty, isEmpty, isFalse]);
+
+    final j = jsonDecode(_payload()) as Map<String, dynamic>;
+    final products = j['products'] as List;
+    products.single['featured'] = true;
+    products.add({
+      'id': 'p2', 'categoryId': 'c1', 'name': 'Batata', 'description': '',
+      'variants': [
+        {'id': 'v2', 'sku': 'FRIES', 'barcode': null, 'name': 'Batata', 'priceMinor': 1190, 'available': 5},
+      ],
+    });
+    j['bestSellers'] = ['p2', 'gone', 'p1'];
+    final c = Catalog.fromPayload(jsonEncode(j));
+    expect(c.featured.map((p) => p.id), ['p1']);
+    expect(c.bestSellers.map((p) => p.id), ['p2', 'p1']);
+  });
+
   test('availability windows: no windows = always; weekday mapping; end exclusive; labels', () {
     final old = Catalog.fromPayload(_payload()).products.single;
     expect(old.availability, isEmpty);

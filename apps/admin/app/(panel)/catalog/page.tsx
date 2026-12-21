@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { api } from '@/lib/api';
 import { money } from '@/lib/format';
-import { adjustStock, createCategory, createProduct, setPrice, toggleProduct } from '../actions';
+import { adjustStock, createCategory, createProduct, setPrice, toggleFeatured, toggleProduct } from '../actions';
 
 export default async function CatalogPage({ searchParams }: { searchParams: Promise<{ branch?: string }> }) {
   const [branches, categories, products] = await Promise.all([
@@ -33,7 +33,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
       {!b && <p className="note">Crie uma loja antes de definir preços e estoque.</p>}
       <div className="card table-scroll">
         <table>
-          <thead><tr><th>Produto</th><th>SKU / código</th><th className="num">Preço</th><th className="num">Disponível</th><th>Preço</th><th>Estoque</th><th></th></tr></thead>
+          <thead><tr><th>Produto</th><th>SKU / código</th><th className="num">Preço</th><th className="num">Disponível</th><th>Preço</th><th>Estoque</th><th>Destaque</th><th></th></tr></thead>
           <tbody>
             {products.flatMap(p => p.variants.map((v: any) => {
               const price = v.prices.find((x: any) => x.branchId === b?.id)?.amountMinor;
@@ -41,7 +41,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
               return (
                 <tr key={v.id} style={p.active ? undefined : { opacity: 0.55 }}>
                   <td>
-                    <Link href={`/catalog/${p.id}`}><b>{p.name}</b></Link>
+                    <Link href={`/catalog/${p.id}`}><b>{p.name}</b></Link>{p.featured && <span title="Em destaque nos terminais"> ★</span>}
                     <div className="muted" style={{ fontSize: 12.5 }}>
                       {catName.get(p.categoryId)}
                       {(p.allergens.length > 0 || p.mayContain.length > 0) && ' · alergênicos declarados'}
@@ -69,6 +69,13 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                     </ActionForm>}
                   </td>
                   <td>
+                    <ActionForm action={toggleFeatured}>
+                      <input type="hidden" name="id" value={p.id} /><input type="hidden" name="version" value={p.version} />
+                      <input type="hidden" name="featured" value={String(!p.featured)} />
+                      <Submit className="secondary">{p.featured ? 'Tirar destaque' : '★ Destacar'}</Submit>
+                    </ActionForm>
+                  </td>
+                  <td>
                     <ActionForm action={toggleProduct}>
                       <input type="hidden" name="id" value={p.id} /><input type="hidden" name="version" value={p.version} />
                       <input type="hidden" name="active" value={String(!p.active)} />
@@ -78,7 +85,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                 </tr>
               );
             }))}
-            {products.length === 0 && <tr><td colSpan={7} className="empty">Nenhum produto cadastrado.</td></tr>}
+            {products.length === 0 && <tr><td colSpan={8} className="empty">Nenhum produto cadastrado.</td></tr>}
           </tbody>
         </table>
       </div>

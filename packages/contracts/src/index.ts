@@ -264,6 +264,8 @@ export const ProductCreateRequest = z.strictObject({
   nutrition: Nutrition.nullable().default(null),
   channels: ChannelList.default(['KIOSK', 'PDV']),
   availability: AvailabilityList.default([]),
+  /** KUI-007: shown under "Destaques" on terminals. */
+  featured: z.boolean().default(false),
 }).superRefine(productInfoRefine);
 export const ProductUpdateRequest = z.strictObject({
   expectedVersion: z.int().min(1),
@@ -279,6 +281,7 @@ export const ProductUpdateRequest = z.strictObject({
   /** CAT-011: replaced when present. */
   channels: ChannelList.optional(),
   availability: AvailabilityList.optional(),
+  featured: z.boolean().optional(),
 }).superRefine(productInfoRefine);
 export const PriceSetRequest = z.strictObject({
   branchId: Uuid,
@@ -301,6 +304,7 @@ export const CatalogProduct = z.object({
   allergens: z.array(Allergen), mayContain: z.array(Allergen), nutrition: Nutrition.nullable(),
   /** CAT-011: empty = always. The server enforces it at quote/order time; terminals use it for display. */
   availability: z.array(AvailabilityWindow),
+  featured: z.boolean(),
   variants: z.array(CatalogVariant),
 });
 export const CatalogPayload = z.object({
@@ -312,6 +316,11 @@ export const CatalogPayload = z.object({
   timezone: z.string(),
   categories: z.array(z.object({ id: Uuid, name: z.string(), sortOrder: z.int() })),
   products: z.array(CatalogProduct),
+  /**
+   * KUI-007: products of this catalog most sold at this branch (paid orders, last 30 days, at least 3 units),
+   * best first. Aggregated counts only; computed when the snapshot is issued.
+   */
+  bestSellers: z.array(Uuid).max(6),
 });
 /** Signed snapshot: signature is Ed25519 (base64) over the UTF-8 bytes of `payload` (a JSON string). */
 export const SignedCatalog = z.object({

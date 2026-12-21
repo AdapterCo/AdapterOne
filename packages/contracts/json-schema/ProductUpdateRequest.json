@@ -270,6 +270,9 @@
         ],
         "additionalProperties": false
       }
+    },
+    "featured": {
+      "type": "boolean"
     }
   },
   "required": [
