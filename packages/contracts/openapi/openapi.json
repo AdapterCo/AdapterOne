@@ -1074,6 +1074,11 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 99
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 140,
+                  "pattern": "^[^\\p{Cc}]*$"
                 }
               },
               "required": [
@@ -1086,6 +1091,18 @@
           "couponCode": {
             "type": "string",
             "pattern": "^[A-Z0-9][A-Z0-9_-]{2,31}$"
+          },
+          "fulfillment": {
+            "type": "string",
+            "enum": [
+              "DINE_IN",
+              "TAKEAWAY"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[^\\p{Cc}]*$"
           }
         },
         "required": [
@@ -1126,6 +1143,12 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 100000000
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -1134,7 +1157,8 @@
                 "name",
                 "quantity",
                 "unitPriceMinor",
-                "subtotalMinor"
+                "subtotalMinor",
+                "note"
               ]
             }
           },
@@ -1220,6 +1244,11 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 99
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 140,
+                  "pattern": "^[^\\p{Cc}]*$"
                 }
               },
               "required": [
@@ -1232,6 +1261,18 @@
           "couponCode": {
             "type": "string",
             "pattern": "^[A-Z0-9][A-Z0-9_-]{2,31}$"
+          },
+          "fulfillment": {
+            "type": "string",
+            "enum": [
+              "DINE_IN",
+              "TAKEAWAY"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[^\\p{Cc}]*$"
           }
         },
         "required": [
@@ -1311,6 +1352,26 @@
             "type": "string",
             "const": "BRL"
           },
+          "fulfillment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "DINE_IN",
+                  "TAKEAWAY"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "items": {
             "type": "array",
             "items": {
@@ -1341,6 +1402,12 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 100000000
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -1349,7 +1416,8 @@
                 "name",
                 "quantity",
                 "unitPriceMinor",
-                "subtotalMinor"
+                "subtotalMinor",
+                "note"
               ]
             }
           },
@@ -1467,6 +1535,8 @@
           "couponCode",
           "totalMinor",
           "currency",
+          "fulfillment",
+          "note",
           "items",
           "payments",
           "acknowledged",

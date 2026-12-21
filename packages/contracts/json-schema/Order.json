@@ -71,6 +71,26 @@
       "type": "string",
       "const": "BRL"
     },
+    "fulfillment": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "DINE_IN",
+            "TAKEAWAY"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "items": {
       "type": "array",
       "items": {
@@ -101,6 +121,12 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 100000000
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -109,7 +135,8 @@
           "name",
           "quantity",
           "unitPriceMinor",
-          "subtotalMinor"
+          "subtotalMinor",
+          "note"
         ]
       }
     },
@@ -227,6 +254,8 @@
     "couponCode",
     "totalMinor",
     "currency",
+    "fulfillment",
+    "note",
     "items",
     "payments",
     "acknowledged",

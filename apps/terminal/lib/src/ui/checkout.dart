@@ -311,6 +311,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           Text('Total ${formatBrl(total ?? 0)}', style: t.displaySmall),
           const SizedBox(height: 4),
           const Text('Valor calculado pelo servidor.', style: TextStyle(color: Brand.ink600)),
+          if (_order!['fulfillment'] != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(_order!['fulfillment'] == 'DINE_IN' ? 'Comer aqui' : 'Para levar', style: t.titleMedium),
+            ),
           if (_message != null) ErrorText(_message),
           const SizedBox(height: 24),
           if (methods.isEmpty)

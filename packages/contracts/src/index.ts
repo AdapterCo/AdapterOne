@@ -264,15 +264,22 @@ export const SignedCatalog = z.object({
 });
 
 // ---------- orders ----------
-export const OrderLineRequest = z.strictObject({ variantId: Uuid, quantity: Quantity });
+/** Customer free text (KSEL-005): trimmed, no control characters, blank = absent. Never interpreted, only shown. */
+const FreeText = (max: number) => z.string().trim().max(max).regex(/^[^\p{Cc}]*$/u, 'Control characters are not allowed')
+  .transform(v => (v === '' ? undefined : v));
+export const Fulfillment = z.enum(['DINE_IN', 'TAKEAWAY']);
+export const OrderLineRequest = z.strictObject({ variantId: Uuid, quantity: Quantity, note: FreeText(140).optional() });
 export const QuoteRequest = z.strictObject({
   items: z.array(OrderLineRequest).min(1).max(50),
   couponCode: CouponCode.optional(),
+  /** KEND-004: eat in or take away. */
+  fulfillment: Fulfillment.optional(),
+  note: FreeText(200).optional(),
 });
 export const OrderCreateRequest = QuoteRequest;
 export const OrderItem = z.object({
   variantId: Uuid, sku: z.string(), name: z.string(), quantity: Quantity,
-  unitPriceMinor: PositiveMoneyMinor, subtotalMinor: MoneyMinor,
+  unitPriceMinor: PositiveMoneyMinor, subtotalMinor: MoneyMinor, note: z.string().nullable(),
 });
 export const AppliedCoupon = z.object({ code: z.string(), description: z.string(), discountMinor: PositiveMoneyMinor });
 export const Quote = z.object({
@@ -288,6 +295,7 @@ export const Order = z.object({
   id: Uuid, branchId: Uuid, deviceId: Uuid, channel: DeviceMode, status: OrderStatus,
   serviceNumber: z.int(), businessDate: z.string(), subtotalMinor: MoneyMinor, discountMinor: MoneyMinor,
   couponCode: z.string().nullable(), totalMinor: MoneyMinor, currency: Currency,
+  fulfillment: Fulfillment.nullable(), note: z.string().nullable(),
   items: z.array(OrderItem), payments: z.array(Payment), acknowledged: z.boolean(),
   createdAt: IsoDateTime, updatedAt: IsoDateTime,
 });

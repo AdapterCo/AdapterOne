@@ -32,6 +32,12 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 100000000
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -40,7 +46,8 @@
           "name",
           "quantity",
           "unitPriceMinor",
-          "subtotalMinor"
+          "subtotalMinor",
+          "note"
         ]
       }
     },

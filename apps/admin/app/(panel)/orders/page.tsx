@@ -30,8 +30,19 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           <tbody>
             {orders.map(o => (
               <tr key={o.id}>
-                <td className="num"><b>{o.serviceNumber}</b><div className="muted" style={{ fontSize: 12 }}>{o.businessDate}</div></td>
-                <td>{o.items.map((i: any) => <div key={i.variantId}>{i.quantity}× {i.name} <span className="muted">{money(i.unitPriceMinor)}</span></div>)}</td>
+                <td className="num">
+                  <b>{o.serviceNumber}</b><div className="muted" style={{ fontSize: 12 }}>{o.businessDate}</div>
+                  {o.fulfillment && <div style={{ fontSize: 12, marginTop: 4 }}>{o.fulfillment === 'DINE_IN' ? 'Comer aqui' : 'Para levar'}</div>}
+                </td>
+                <td>
+                  {o.items.map((i: any, n: number) => (
+                    <div key={n}>
+                      {i.quantity}× {i.name} <span className="muted">{money(i.unitPriceMinor)}</span>
+                      {i.note && <div className="muted" style={{ fontSize: 12, fontStyle: 'italic', marginLeft: 18 }}>“{i.note}”</div>}
+                    </div>
+                  ))}
+                  {o.note && <div style={{ fontSize: 12, marginTop: 4 }}><b>Obs.:</b> {o.note}</div>}
+                </td>
                 <td><Badge map={ORDER_STATUS} value={o.status} /></td>
                 <td>
                   {o.payments.length === 0 && <span className="muted">—</span>}

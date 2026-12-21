@@ -18,6 +18,11 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 99
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 140,
+            "pattern": "^[^\\p{Cc}]*$"
           }
         },
         "required": [
@@ -30,6 +35,18 @@
     "couponCode": {
       "type": "string",
       "pattern": "^[A-Z0-9][A-Z0-9_-]{2,31}$"
+    },
+    "fulfillment": {
+      "type": "string",
+      "enum": [
+        "DINE_IN",
+        "TAKEAWAY"
+      ]
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[^\\p{Cc}]*$"
     }
   },
   "required": [

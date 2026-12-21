@@ -55,7 +55,7 @@ sem nova cobrança, pediu atendente após 30 s; a consulta ao provedor pela API 
 build release Android assinado, turno do PDV em aparelho físico.
 
 
-## Turnos e operadores — SHIFT-002 e STAFF-003 (2026-12-21)
+## Turnos e operadores — SHIFT-002 e STAFF-003 (2026-12-20)
 
 **Implementado:** migration `0004_shift_orders.sql` (pedido do PDV guarda o turno; FK composta
 `(tenant_id, shift_id)`; CHECK impede turno em venda de totem), resumo do turno, listagem e bloqueio de
@@ -80,7 +80,7 @@ OPERATOR_DISABLED e SHIFT_CLOSED_BY_ADMIN; o desbloqueio restaurou o acesso.
 `PENDENTE_VALIDACAO_COMERCIAL` no BACKLOG até aceite.
 
 
-## Cupons — KEND-002, PRICE-005, PRICE-009/010 parciais (2026-12-21)
+## Cupons — KEND-002, PRICE-005, PRICE-009/010 parciais (2026-12-20)
 
 **Implementado:** migration `0005_coupons.sql` (tabelas `coupons` e `coupon_redemptions` com RLS e FK
 composta; snapshot `subtotal_minor`/`discount_minor`/`coupon_code` no pedido com CHECK
@@ -110,3 +110,25 @@ corrigido "1 itens" no carrinho compacto.
 
 **Não validado:** cupom no caixa (PDV) em aparelho; app Windows com cupom; tratamento fiscal do desconto
 (F7). KEND-002 e PRICE-005 continuam `PENDENTE_VALIDACAO_COMERCIAL` no BACKLOG até aceite.
+
+## Comer aqui / para levar e observações — KEND-004, KSEL-005 (2026-12-20)
+
+**Implementado:** migration `0006_order_notes.sql` (`orders.fulfillment` DINE_IN/TAKEAWAY, `orders.note` até 200
+e `order_items.note` até 140 caracteres, com CHECK contra caracteres de controle). O texto é do cliente: entra no
+snapshot do pedido, não altera preço e é exibido como texto (o One Manager não interpreta HTML). O mesmo produto com
+observações diferentes fica em linhas separadas; linhas idênticas são somadas; o estoque é conferido pela soma do
+produto. Pedidos sem esses campos mantêm a impressão de idempotência anterior.
+
+**Testes automáticos:** fundação 11/11, contracts 6/6, payment-adapters 5/5, peripheral-adapters 4/4, simulador 3/3,
+API 51/51 (4 novos em `order-notes.test.ts`: separação e soma de linhas, snapshot e cancelamento; estoque somado
+entre linhas; validação de tamanho, caracteres de controle, texto em branco e tipo desconhecido; idempotência com
+e sem os campos). Terminal: `flutter analyze` sem problemas, `flutter test` 12/12. Typecheck e `next build`
+sem erros. Migration 0006 aplicada ao banco de desenvolvimento com pedidos existentes.
+
+**E2E no moto g 20 (APK debug, simulação, API local via USB):** 2 Chicken Crispy com "sem cebola" e mais 1 sem
+observação, em linhas separadas; ao finalizar, "Para levar" com a observação "Retirar no balcao"; pedido nº 10 de
+R$ 74,70 mostrou "Para levar"; Pix simulado aprovado. A lista de pedidos do One Manager exibiu o tipo de consumo,
+a observação da linha e a do pedido.
+
+**Não validado:** app Windows e caixa (PDV) com esses campos; exibição na cozinha e no comprovante (dependem de
+KDS e impressora, F5/periféricos). KEND-004 e KSEL-005 continuam `PENDENTE_VALIDACAO_COMERCIAL` no BACKLOG.

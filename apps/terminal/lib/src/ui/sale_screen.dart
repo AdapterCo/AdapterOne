@@ -9,6 +9,7 @@ import '../core/money.dart';
 import '../core/api.dart';
 import '../theme.dart';
 import 'checkout.dart';
+import 'order_dialogs.dart';
 import 'widgets.dart';
 
 /// Sale screen shared by kiosk (self-service, touch-first, idle reset) and PDV (assisted, barcode entry).
@@ -66,6 +67,19 @@ class _SaleScreenState extends State<SaleScreen> {
     _touch();
     final ok = cart.add(v, name);
     setState(() => _toast = ok ? null : 'Quantidade máxima disponível atingida para $name.');
+  }
+
+  void _inc(CartLine l) {
+    _touch();
+    final ok = cart.increment(l);
+    setState(() => _toast = ok ? null : 'Quantidade máxima disponível atingida para ${l.productName}.');
+  }
+
+  Future<void> _editNote(CartLine l) async {
+    _touch();
+    final text = await showDialog<String>(context: context, builder: (_) => NoteDialog(productName: l.productName, initial: l.note));
+    if (text == null || !mounted) return;
+    setState(() => cart.setNote(l, text));
   }
 
   void _scan(String code) {
@@ -130,6 +144,13 @@ class _SaleScreenState extends State<SaleScreen> {
     if (pdv && s.shift == null) {
       setState(() => _toast = 'Abra o turno antes de iniciar uma venda.');
       return;
+    }
+    // KEND-004: ask once per cart; kept if the customer comes back from checkout.
+    if (cart.fulfillment == null) {
+      final choice = await showDialog<FulfillmentChoice>(context: context, builder: (_) => FulfillmentDialog(initialNote: cart.orderNote));
+      if (choice == null || !mounted) return;
+      cart.fulfillment = choice.fulfillment;
+      cart.orderNote = choice.note;
     }
     _idle?.cancel();
     final paid = await Navigator.of(context).push<bool>(
@@ -374,12 +395,19 @@ class _SaleScreenState extends State<SaleScreen> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(l.productName, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (l.note != null)
+                      Text(l.note!, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontStyle: FontStyle.italic, color: Brand.ink600)),
                     Text(formatBrl(l.subtotalMinor), style: const TextStyle(color: Brand.ink600)),
                   ]),
                 ),
-                Semantics(label: 'Remover uma unidade de ${l.productName}', button: true, child: IconButton(onPressed: () => setState(() => cart.decrement(l.variant.id)), icon: const Icon(Icons.remove_circle_outline))),
+                IconButton(
+                  tooltip: l.note == null ? 'Adicionar observação' : 'Editar observação',
+                  onPressed: () => _editNote(l),
+                  icon: Icon(l.note == null ? Icons.edit_note : Icons.sticky_note_2_outlined),
+                ),
+                Semantics(label: 'Remover uma unidade de ${l.productName}', button: true, child: IconButton(onPressed: () => setState(() => cart.decrementLine(l)), icon: const Icon(Icons.remove_circle_outline))),
                 Text('${l.quantity}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                Semantics(label: 'Adicionar uma unidade de ${l.productName}', button: true, child: IconButton(onPressed: () => _add(l.variant, l.productName), icon: const Icon(Icons.add_circle_outline))),
+                Semantics(label: 'Adicionar uma unidade de ${l.productName}', button: true, child: IconButton(onPressed: () => _inc(l), icon: const Icon(Icons.add_circle_outline))),
               ]),
             );
           },

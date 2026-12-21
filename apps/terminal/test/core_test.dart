@@ -116,6 +116,39 @@ void main() {
     expect(cart.isEmpty, isTrue);
   });
 
+  test('notes split lines, identical notes merge, availability counts every line of the product', () {
+    final v = Catalog.fromPayload(_payload(available: 3)).products.single.variants.single;
+    final cart = Cart()..add(v, 'Burger')..add(v, 'Burger');
+    cart.setNote(cart.lines.first, '  sem\ncebola  ');
+    expect(cart.lines.single.note, 'sem cebola', reason: 'control characters become spaces, then trimmed');
+    expect(cart.add(v, 'Burger'), isTrue); // new line without note
+    expect(cart.lines.map((l) => [l.quantity, l.note]), [
+      [2, 'sem cebola'],
+      [1, null],
+    ]);
+    expect(cart.add(v, 'Burger'), isFalse, reason: '3 available in total across both lines');
+    expect(cart.increment(cart.lines.first), isFalse);
+    cart.setNote(cart.lines.last, 'sem cebola');
+    expect(cart.lines.single.quantity, 3, reason: 'identical lines merge');
+    cart.setNote(cart.lines.single, '   ');
+    expect(cart.lines.single.note, isNull);
+    cart.fulfillment = Fulfillment.takeaway;
+    cart.orderNote = 'balcão 2';
+    cart.setNote(cart.lines.single, 'bem passado');
+    expect(cart.toRequest(), {
+      'items': [
+        {'variantId': 'v1', 'quantity': 3, 'note': 'bem passado'},
+      ],
+      'fulfillment': 'TAKEAWAY',
+      'note': 'balcão 2',
+    });
+    cart.decrementLine(cart.lines.single);
+    expect(cart.lines.single.quantity, 2);
+    cart.clear();
+    expect([cart.fulfillment, cart.orderNote], [null, null]);
+    expect(cleanNote('x' * 200)!.length, 140);
+  });
+
   test('cart sends only the coupon code; a cart change drops the server discount preview', () {
     final v = Catalog.fromPayload(_payload()).products.single.variants.single;
     final cart = Cart()..add(v, 'Burger');

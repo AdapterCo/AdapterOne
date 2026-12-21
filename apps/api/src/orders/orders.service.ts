@@ -13,7 +13,9 @@ const MAX_TOTAL_MINOR = 100_000_000;
 const MAX_LINE_QTY = 99;
 const RESERVATION_MINUTES = 15;
 
-interface PricedLine { variantId: string; sku: string; name: string; quantity: number; unitPriceMinor: number; subtotalMinor: number }
+interface PricedLine { variantId: string; sku: string; name: string; quantity: number; unitPriceMinor: number; subtotalMinor: number; note: string | null }
+/** `note` is present only when the customer wrote one, so lines without notes keep the original fingerprint format. */
+interface NormalLine { variantId: string; quantity: number; note?: string }
 
 export const paymentView = (x: Record<string, any>) => ({
   id: x.id, orderId: x.order_id, method: x.method, status: x.status, amountMinor: x.amount_minor, provider: x.provider,
@@ -38,16 +40,32 @@ export class OrdersService {
     };
   }
 
-  /** Merge duplicate lines and sort by variant id (deterministic fingerprint and lock order). */
-  private normalize(req: QuoteRequest) {
+  /**
+   * Merge lines with the same variant AND the same note (KSEL-005: "1 sem cebola" + "1 normal" stay apart),
+   * sorted by variant then note (deterministic fingerprint and lock order).
+   */
+  private normalize(req: QuoteRequest): NormalLine[] {
+    const m = new Map<string, NormalLine>();
+    for (const l of req.items) {
+      const k = `${l.variantId}\u0000${l.note ?? ''}`;
+      const prev = m.get(k);
+      if (prev) prev.quantity += l.quantity;
+      else m.set(k, { variantId: l.variantId, quantity: l.quantity, ...(l.note ? { note: l.note } : {}) });
+    }
+    const lines = [...m.values()];
+    for (const l of lines) if (l.quantity > MAX_LINE_QTY) throw new AppError('VALIDATION_FAILED', 400, `Quantity per item must be <= ${MAX_LINE_QTY}`);
+    return lines.sort((a, b) => a.variantId.localeCompare(b.variantId) || (a.note ?? '').localeCompare(b.note ?? ''));
+  }
+
+  /** Requested quantity per variant (several lines may share one, with different notes). */
+  private perVariant(lines: NormalLine[]) {
     const m = new Map<string, number>();
-    for (const l of req.items) m.set(l.variantId, (m.get(l.variantId) ?? 0) + l.quantity);
-    for (const q of m.values()) if (q > MAX_LINE_QTY) throw new AppError('VALIDATION_FAILED', 400, `Quantity per item must be <= ${MAX_LINE_QTY}`);
-    return [...m.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([variantId, quantity]) => ({ variantId, quantity }));
+    for (const l of lines) m.set(l.variantId, (m.get(l.variantId) ?? 0) + l.quantity);
+    return m;
   }
 
   /** Authoritative pricing from the branch price list. Client-supplied prices do not exist in the contract. */
-  private async price(c: Client, branchId: string, lines: { variantId: string; quantity: number }[]) {
+  private async price(c: Client, branchId: string, lines: NormalLine[]) {
     const rows = (await c.query(
       `SELECT v.id, v.sku, v.name AS vname, pr.name AS pname, bp.amount_minor
        FROM variants v
@@ -62,7 +80,7 @@ export class OrdersService {
       if (!r) throw new AppError('PRODUCT_UNAVAILABLE', 409);
       const subtotal = r.amount_minor * l.quantity;
       total += subtotal;
-      return { variantId: l.variantId, sku: r.sku, name: r.vname === r.pname ? r.pname : `${r.pname} (${r.vname})`, quantity: l.quantity, unitPriceMinor: r.amount_minor, subtotalMinor: subtotal };
+      return { variantId: l.variantId, sku: r.sku, name: r.vname === r.pname ? r.pname : `${r.pname} (${r.vname})`, quantity: l.quantity, unitPriceMinor: r.amount_minor, subtotalMinor: subtotal, note: l.note ?? null };
     });
     if (!Number.isSafeInteger(total) || total <= 0 || total > MAX_TOTAL_MINOR) throw new AppError('VALIDATION_FAILED', 400, 'Invalid total');
     const version = Number((await c.query('SELECT version FROM catalog_versions WHERE branch_id = $1', [branchId])).rows[0]?.version ?? 0);
@@ -80,18 +98,19 @@ export class OrdersService {
       const avail = (await c.query(
         'SELECT variant_id, on_hand - reserved AS available FROM stock_positions WHERE branch_id = $1 AND variant_id = ANY($2::uuid[])',
         [p.branchId, lines.map(l => l.variantId)])).rows;
-      for (const l of lines) {
-        const a = avail.find(x => x.variant_id === l.variantId)?.available ?? 0;
-        if (a < l.quantity) throw new AppError('INSUFFICIENT_STOCK', 409);
+      for (const [variantId, quantity] of this.perVariant(lines)) {
+        const a = avail.find(x => x.variant_id === variantId)?.available ?? 0;
+        if (a < quantity) throw new AppError('INSUFFICIENT_STOCK', 409);
       }
-      return q;
+      return { ...q, fulfillment: req.fulfillment ?? null, note: req.note ?? null };
     });
   }
 
   async create(p: DevicePrincipal, req: QuoteRequest, key: string, operatorToken: unknown, cid: string) {
     const lines = this.normalize(req);
-    // Orders without a coupon keep the original fingerprint format, so earlier idempotency keys still replay.
-    const fingerprint = sha256(JSON.stringify(req.couponCode ? { lines, couponCode: req.couponCode } : lines));
+    // Orders without coupon/fulfillment/note keep the original fingerprint format, so earlier idempotency keys still replay.
+    const extras = Object.fromEntries(Object.entries({ couponCode: req.couponCode, fulfillment: req.fulfillment, note: req.note }).filter(([, v]) => v !== undefined));
+    const fingerprint = sha256(JSON.stringify(Object.keys(extras).length ? { lines, ...extras } : lines));
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         return await this.db.tx({ tenantId: p.tenantId }, async c => {
@@ -127,17 +146,18 @@ export class OrdersService {
              RETURNING last_number`, [p.tenantId, p.branchId, day])).rows[0].last_number as number;
           const o = (await c.query(
             `INSERT INTO orders(tenant_id, branch_id, device_id, channel, operator_id, status, total_minor, idempotency_key,
-               request_fingerprint, service_number, business_date, catalog_version, shift_id, subtotal_minor, discount_minor, coupon_code)
-             VALUES ($1,$2,$3,$4,$5,'AWAITING_PAYMENT',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+               request_fingerprint, service_number, business_date, catalog_version, shift_id, subtotal_minor, discount_minor, coupon_code,
+               fulfillment, note)
+             VALUES ($1,$2,$3,$4,$5,'AWAITING_PAYMENT',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
             [p.tenantId, p.branchId, p.deviceId, p.mode, operatorId, q.totalMinor, key, fingerprint, num, day, q.catalogVersion, shiftId,
-              q.subtotalMinor, q.discountMinor, coupon?.code ?? null])).rows[0];
+              q.subtotalMinor, q.discountMinor, coupon?.code ?? null, req.fulfillment ?? null, req.note ?? null])).rows[0];
           if (coupon) await this.coupons.reserve(c, p.tenantId, coupon, o.id);
           let lineNo = 0;
           for (const l of q.items) {
             await c.query(
-              `INSERT INTO order_items(tenant_id, order_id, line_no, variant_id, sku, name, quantity, unit_price_minor, subtotal_minor)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-              [p.tenantId, o.id, ++lineNo, l.variantId, l.sku, l.name, l.quantity, l.unitPriceMinor, l.subtotalMinor]);
+              `INSERT INTO order_items(tenant_id, order_id, line_no, variant_id, sku, name, quantity, unit_price_minor, subtotal_minor, note)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+              [p.tenantId, o.id, ++lineNo, l.variantId, l.sku, l.name, l.quantity, l.unitPriceMinor, l.subtotalMinor, l.note]);
             await c.query(
               `INSERT INTO stock_movements(tenant_id, branch_id, variant_id, kind, quantity, order_id, actor_type, actor_id)
                VALUES ($1,$2,$3,'RESERVE',$4,$5,'DEVICE',$6)`, [p.tenantId, p.branchId, l.variantId, l.quantity, o.id, p.deviceId]);
@@ -179,7 +199,8 @@ export class OrdersService {
       id: o.id, branchId: o.branch_id, deviceId: o.device_id, channel: o.channel, status: o.status,
       serviceNumber: o.service_number, businessDate: o.business_date, subtotalMinor: o.subtotal_minor, discountMinor: o.discount_minor,
       couponCode: o.coupon_code, totalMinor: o.total_minor, currency: 'BRL',
-      items: items.map(i => ({ variantId: i.variant_id, sku: i.sku, name: i.name, quantity: i.quantity, unitPriceMinor: i.unit_price_minor, subtotalMinor: i.subtotal_minor })),
+      items: items.map(i => ({ variantId: i.variant_id, sku: i.sku, name: i.name, quantity: i.quantity, unitPriceMinor: i.unit_price_minor, subtotalMinor: i.subtotal_minor, note: i.note })),
+      fulfillment: o.fulfillment, note: o.note,
       payments: payments.map(paymentView), acknowledged: !!o.acknowledged_at,
       createdAt: (o.created_at as Date).toISOString(), updatedAt: (o.updated_at as Date).toISOString(),
     };
