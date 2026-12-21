@@ -14,16 +14,62 @@ class CatalogCategory {
   final int sortOrder;
 }
 
+/// PRICE-002: a promotional price for [startsAt, endsAt). Display only; the server decides what is charged.
+class CatalogPromotion {
+  CatalogPromotion({required this.priceMinor, required this.label, required this.startsAt, required this.endsAt});
+  final int priceMinor;
+  final String label;
+  final DateTime startsAt;
+  final DateTime endsAt;
+
+  bool activeAt(DateTime t) => !t.isBefore(startsAt) && t.isBefore(endsAt);
+
+  static List<CatalogPromotion> listFromJson(Object? raw) => [
+        if (raw is List)
+          for (final x in raw)
+            if (x is Map && x['priceMinor'] is int && x['startsAt'] is String && x['endsAt'] is String)
+              CatalogPromotion(
+                priceMinor: x['priceMinor'] as int,
+                label: x['label'] is String ? x['label'] as String : '',
+                startsAt: DateTime.parse(x['startsAt'] as String),
+                endsAt: DateTime.parse(x['endsAt'] as String),
+              ),
+      ];
+}
+
 class CatalogVariant {
-  CatalogVariant({required this.id, required this.sku, required this.barcode, required this.name, required this.priceMinor, required this.available});
+  CatalogVariant({
+    required this.id,
+    required this.sku,
+    required this.barcode,
+    required this.name,
+    required this.priceMinor,
+    required this.available,
+    this.promotions = const [],
+  });
   final String id;
   final String sku;
   final String? barcode;
   final String name;
 
-  /// Display only. The server recomputes every price at order time.
+  /// Regular price. Display only: the server recomputes every price at order time.
   final int priceMinor;
   final int available;
+  final List<CatalogPromotion> promotions;
+
+  /// The lowest promotion active at [t] that actually lowers the price (the server never charges more than regular).
+  CatalogPromotion? promotionAt(DateTime t) {
+    CatalogPromotion? best;
+    for (final p in promotions) {
+      if (p.activeAt(t) && p.priceMinor < priceMinor && (best == null || p.priceMinor < best.priceMinor)) best = p;
+    }
+    return best;
+  }
+
+  int priceAt(DateTime t) => promotionAt(t)?.priceMinor ?? priceMinor;
+
+  /// Estimated price now, on the device clock.
+  int get currentPriceMinor => priceAt(DateTime.now());
 }
 
 class CatalogProduct {
@@ -56,6 +102,8 @@ class CatalogProduct {
   final List<AvailabilityWindow> availability;
   bool availableAt(DateTime local) => isAvailableAt(availability, local);
 
+  bool onPromotionAt(DateTime t) => variants.any((v) => v.promotionAt(t) != null);
+
   /// KUI-007: marked by the establishment.
   final bool featured;
 
@@ -74,6 +122,8 @@ class Catalog {
   final List<String> bestSellerIds;
 
   List<CatalogProduct> get featured => products.where((p) => p.featured).toList();
+
+  List<CatalogProduct> onPromotionAt(DateTime t) => products.where((p) => p.onPromotionAt(t)).toList();
 
   /// Best sellers in server order, skipping ids not in this catalog.
   List<CatalogProduct> get bestSellers => [
@@ -118,6 +168,7 @@ class Catalog {
                   name: v['name'] as String,
                   priceMinor: v['priceMinor'] as int,
                   available: v['available'] as int,
+                  promotions: CatalogPromotion.listFromJson(v['promotions']),
                 ),
             ],
           ),

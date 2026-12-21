@@ -295,9 +295,27 @@ export const StockAdjustRequest = z.strictObject({
   reason: z.string().trim().min(3).max(200),
 });
 
+/** PRICE-002: promotional price for one variant at one branch, [startsAt, endsAt). */
+export const PromotionCreateRequest = z.strictObject({
+  branchId: Uuid,
+  variantId: Uuid,
+  amountMinor: PositiveMoneyMinor,
+  label: z.string().trim().max(40).regex(/^[^\p{Cc}]*$/u, 'Control characters are not allowed').default(''),
+  startsAt: IsoDateTime,
+  endsAt: IsoDateTime,
+}).superRefine((p, ctx) => {
+  const start = Date.parse(p.startsAt), end = Date.parse(p.endsAt);
+  if (end <= start) ctx.addIssue({ code: 'custom', path: ['endsAt'], message: 'endsAt must be after startsAt' });
+  else if (end - start > 366 * 86_400_000) ctx.addIssue({ code: 'custom', path: ['endsAt'], message: 'A promotion lasts at most 366 days' });
+});
+/** Catalog view of a promotion that has not ended. The server charges LEAST(regular, promotion) while it is active. */
+export const CatalogPromotion = z.object({ priceMinor: PositiveMoneyMinor, label: z.string(), startsAt: IsoDateTime, endsAt: IsoDateTime });
 export const CatalogVariant = z.object({
   id: Uuid, sku: z.string(), barcode: z.string().nullable(), name: z.string(),
+  /** Regular branch price. */
   priceMinor: PositiveMoneyMinor, available: z.int().min(0),
+  /** PRICE-002: promotions not yet ended, by start; terminals pick the one active on their clock for display. */
+  promotions: z.array(CatalogPromotion).max(10),
 });
 export const CatalogProduct = z.object({
   id: Uuid, categoryId: Uuid, name: z.string(), description: z.string(),
@@ -346,6 +364,8 @@ export const OrderCreateRequest = QuoteRequest;
 export const OrderItem = z.object({
   variantId: Uuid, sku: z.string(), name: z.string(), quantity: Quantity,
   unitPriceMinor: PositiveMoneyMinor, subtotalMinor: MoneyMinor, note: z.string().nullable(),
+  /** PRICE-002: regular price when a promotion lowered unitPriceMinor, else null. Snapshot at order time. */
+  regularUnitPriceMinor: PositiveMoneyMinor.nullable(),
 });
 export const AppliedCoupon = z.object({ code: z.string(), description: z.string(), discountMinor: PositiveMoneyMinor });
 export const Quote = z.object({
@@ -404,6 +424,7 @@ export type ProductUpdateRequest = z.infer<typeof ProductUpdateRequest>;
 export type Nutrition = z.infer<typeof Nutrition>;
 export type AvailabilityWindow = z.infer<typeof AvailabilityWindow>;
 export type PriceSetRequest = z.infer<typeof PriceSetRequest>;
+export type PromotionCreateRequest = z.infer<typeof PromotionCreateRequest>;
 export type StockAdjustRequest = z.infer<typeof StockAdjustRequest>;
 export type CatalogPayload = z.infer<typeof CatalogPayload>;
 export type SignedCatalog = z.infer<typeof SignedCatalog>;

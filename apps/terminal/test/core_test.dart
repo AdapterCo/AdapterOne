@@ -34,6 +34,29 @@ String _payload({int price = 2290, int available = 3}) => jsonEncode({
     });
 
 void main() {
+  test('promotions: active window, never above the regular price, lowest wins, old catalogs have none', () {
+    expect(Catalog.fromPayload(_payload()).products.single.variants.single.promotions, isEmpty);
+    final j = jsonDecode(_payload()) as Map<String, dynamic>;
+    final v = ((j['products'] as List).single['variants'] as List).single as Map<String, dynamic>;
+    final regular = v['priceMinor'] as int;
+    v['promotions'] = [
+      {'priceMinor': regular - 300, 'label': 'Oferta', 'startsAt': '2026-12-21T10:00:00.000Z', 'endsAt': '2026-12-21T12:00:00.000Z'},
+      {'priceMinor': regular - 500, 'label': '', 'startsAt': '2026-12-21T11:00:00.000Z', 'endsAt': '2026-12-21T11:30:00.000Z'},
+      {'priceMinor': regular + 100, 'label': 'Errada', 'startsAt': '2026-12-21T13:00:00.000Z', 'endsAt': '2026-12-21T14:00:00.000Z'},
+      {'priceMinor': 'x'},
+    ];
+    final c = Catalog.fromPayload(jsonEncode(j));
+    final cv = c.products.single.variants.single;
+    expect(cv.promotions.length, 3, reason: 'malformed entry skipped');
+    expect(cv.priceAt(DateTime.utc(2026, 12, 21, 9, 59)), regular);
+    expect(cv.priceAt(DateTime.utc(2026, 12, 21, 10)), regular - 300, reason: 'start inclusive');
+    expect(cv.priceAt(DateTime.utc(2026, 12, 21, 11, 15)), regular - 500, reason: 'lowest active wins');
+    expect(cv.priceAt(DateTime.utc(2026, 12, 21, 12)), regular, reason: 'end exclusive');
+    expect(cv.priceAt(DateTime.utc(2026, 12, 21, 13, 30)), regular, reason: 'never above regular');
+    expect(c.onPromotionAt(DateTime.utc(2026, 12, 21, 10, 30)).length, 1);
+    expect(c.onPromotionAt(DateTime.utc(2026, 12, 21, 13, 30)), isEmpty);
+  });
+
   test('featured and best sellers: old catalogs have none; server order kept; unknown ids skipped', () {
     final old = Catalog.fromPayload(_payload());
     expect([old.featured, old.bestSellers, old.products.single.featured], [isEmpty, isEmpty, isFalse]);

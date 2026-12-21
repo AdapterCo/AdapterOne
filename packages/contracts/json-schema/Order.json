@@ -127,6 +127,18 @@
               "string",
               "null"
             ]
+          },
+          "regularUnitPriceMinor": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000000
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -136,7 +148,8 @@
           "quantity",
           "unitPriceMinor",
           "subtotalMinor",
-          "note"
+          "note",
+          "regularUnitPriceMinor"
         ]
       }
     },

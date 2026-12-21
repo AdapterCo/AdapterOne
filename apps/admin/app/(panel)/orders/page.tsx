@@ -38,6 +38,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   {o.items.map((i: any, n: number) => (
                     <div key={n}>
                       {i.quantity}× {i.name} <span className="muted">{money(i.unitPriceMinor)}</span>
+                      {i.regularUnitPriceMinor && <span className="muted" style={{ fontSize: 12 }}> · promoção (normal {money(i.regularUnitPriceMinor)})</span>}
                       {i.note && <div className="muted" style={{ fontSize: 12, fontStyle: 'italic', marginLeft: 18 }}>“{i.note}”</div>}
                     </div>
                   ))}

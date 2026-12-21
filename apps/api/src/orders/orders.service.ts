@@ -13,7 +13,11 @@ const MAX_TOTAL_MINOR = 100_000_000;
 const MAX_LINE_QTY = 99;
 const RESERVATION_MINUTES = 15;
 
-interface PricedLine { variantId: string; sku: string; name: string; quantity: number; unitPriceMinor: number; subtotalMinor: number; note: string | null }
+interface PricedLine {
+  variantId: string; sku: string; name: string; quantity: number; unitPriceMinor: number; subtotalMinor: number; note: string | null;
+  /** PRICE-002: set only when a promotion lowered the price. */
+  regularUnitPriceMinor: number | null; promotionId: string | null;
+}
 /** `note` is present only when the customer wrote one, so lines without notes keep the original fingerprint format. */
 interface NormalLine { variantId: string; quantity: number; note?: string }
 
@@ -71,11 +75,17 @@ export class OrdersService {
    */
   private async price(c: Client, branchId: string, mode: 'KIOSK' | 'PDV', lines: NormalLine[]) {
     const rows = (await c.query(
-      `SELECT v.id, v.sku, v.name AS vname, pr.name AS pname, bp.amount_minor
+      `SELECT v.id, v.sku, v.name AS vname, pr.name AS pname, bp.amount_minor, promo.id AS promotion_id, promo.amount_minor AS promo_minor
        FROM variants v
        JOIN products pr ON pr.tenant_id = v.tenant_id AND pr.id = v.product_id AND pr.active
        JOIN categories cat ON cat.tenant_id = pr.tenant_id AND cat.id = pr.category_id AND cat.active
        JOIN branch_prices bp ON bp.tenant_id = v.tenant_id AND bp.variant_id = v.id AND bp.branch_id = $1
+       -- PRICE-002: the promotion active now, and only if it lowers the price (a promotion never raises it).
+       LEFT JOIN LATERAL (
+         SELECT pp.id, pp.amount_minor FROM price_promotions pp
+         WHERE pp.tenant_id = v.tenant_id AND pp.branch_id = $1 AND pp.variant_id = v.id AND pp.cancelled_at IS NULL
+           AND pp.starts_at <= now() AND pp.ends_at > now() AND pp.amount_minor < bp.amount_minor
+         ORDER BY pp.amount_minor LIMIT 1) promo ON true
        WHERE v.id = ANY($2::uuid[]) AND v.active AND $3 = ANY(pr.channels)
          AND (NOT EXISTS (SELECT 1 FROM product_availability_windows w WHERE w.product_id = pr.id)
               OR EXISTS (
@@ -90,9 +100,14 @@ export class OrdersService {
     const priced: PricedLine[] = lines.map(l => {
       const r = byId.get(l.variantId);
       if (!r) throw new AppError('PRODUCT_UNAVAILABLE', 409);
-      const subtotal = r.amount_minor * l.quantity;
+      const unit: number = r.promotion_id ? r.promo_minor : r.amount_minor;
+      const subtotal = unit * l.quantity;
       total += subtotal;
-      return { variantId: l.variantId, sku: r.sku, name: r.vname === r.pname ? r.pname : `${r.pname} (${r.vname})`, quantity: l.quantity, unitPriceMinor: r.amount_minor, subtotalMinor: subtotal, note: l.note ?? null };
+      return {
+        variantId: l.variantId, sku: r.sku, name: r.vname === r.pname ? r.pname : `${r.pname} (${r.vname})`, quantity: l.quantity,
+        unitPriceMinor: unit, subtotalMinor: subtotal, note: l.note ?? null,
+        regularUnitPriceMinor: r.promotion_id ? r.amount_minor : null, promotionId: r.promotion_id ?? null,
+      };
     });
     if (!Number.isSafeInteger(total) || total <= 0 || total > MAX_TOTAL_MINOR) throw new AppError('VALIDATION_FAILED', 400, 'Invalid total');
     const version = Number((await c.query('SELECT version FROM catalog_versions WHERE branch_id = $1', [branchId])).rows[0]?.version ?? 0);
@@ -167,9 +182,9 @@ export class OrdersService {
           let lineNo = 0;
           for (const l of q.items) {
             await c.query(
-              `INSERT INTO order_items(tenant_id, order_id, line_no, variant_id, sku, name, quantity, unit_price_minor, subtotal_minor, note)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-              [p.tenantId, o.id, ++lineNo, l.variantId, l.sku, l.name, l.quantity, l.unitPriceMinor, l.subtotalMinor, l.note]);
+              `INSERT INTO order_items(tenant_id, order_id, line_no, variant_id, sku, name, quantity, unit_price_minor, subtotal_minor, note, regular_unit_price_minor, promotion_id)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+              [p.tenantId, o.id, ++lineNo, l.variantId, l.sku, l.name, l.quantity, l.unitPriceMinor, l.subtotalMinor, l.note, l.regularUnitPriceMinor, l.promotionId]);
             await c.query(
               `INSERT INTO stock_movements(tenant_id, branch_id, variant_id, kind, quantity, order_id, actor_type, actor_id)
                VALUES ($1,$2,$3,'RESERVE',$4,$5,'DEVICE',$6)`, [p.tenantId, p.branchId, l.variantId, l.quantity, o.id, p.deviceId]);
@@ -211,7 +226,7 @@ export class OrdersService {
       id: o.id, branchId: o.branch_id, deviceId: o.device_id, channel: o.channel, status: o.status,
       serviceNumber: o.service_number, businessDate: o.business_date, subtotalMinor: o.subtotal_minor, discountMinor: o.discount_minor,
       couponCode: o.coupon_code, totalMinor: o.total_minor, currency: 'BRL',
-      items: items.map(i => ({ variantId: i.variant_id, sku: i.sku, name: i.name, quantity: i.quantity, unitPriceMinor: i.unit_price_minor, subtotalMinor: i.subtotal_minor, note: i.note })),
+      items: items.map(i => ({ variantId: i.variant_id, sku: i.sku, name: i.name, quantity: i.quantity, unitPriceMinor: i.unit_price_minor, subtotalMinor: i.subtotal_minor, note: i.note, regularUnitPriceMinor: i.regular_unit_price_minor })),
       fulfillment: o.fulfillment, note: o.note,
       payments: payments.map(paymentView), acknowledged: !!o.acknowledged_at,
       createdAt: (o.created_at as Date).toISOString(), updatedAt: (o.updated_at as Date).toISOString(),

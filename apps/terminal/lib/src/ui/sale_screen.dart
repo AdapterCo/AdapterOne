@@ -32,6 +32,7 @@ class _SaleScreenState extends State<SaleScreen> {
   /// Virtual categories (KUI-007); real category ids are UUIDs, so these cannot collide.
   static const _featuredKey = '_featured';
   static const _bestKey = '_best';
+  static const _promoKey = '_promo';
   bool _attract = true;
   bool _largeText = false;
   Timer? _idle;
@@ -217,9 +218,10 @@ class _SaleScreenState extends State<SaleScreen> {
     final pool = switch (_categoryId) {
       _featuredKey => catalog?.featured ?? const <CatalogProduct>[],
       _bestKey => catalog?.bestSellers ?? const <CatalogProduct>[],
+      _promoKey => catalog?.onPromotionAt(DateTime.now()) ?? const <CatalogProduct>[],
       _ => catalog?.products ?? const <CatalogProduct>[],
     };
-    final products = searchCatalog(pool, query: _search.text, categoryId: _categoryId == _featuredKey || _categoryId == _bestKey ? null : _categoryId);
+    final products = searchCatalog(pool, query: _search.text, categoryId: _categoryId == null || _categoryId!.startsWith('_') ? null : _categoryId);
     return MediaQuery(
       data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(_largeText ? 1.18 : 1.0)),
       child: Listener(
@@ -325,6 +327,8 @@ class _SaleScreenState extends State<SaleScreen> {
             _chip('Tudo', _categoryId == null, () => setState(() => _categoryId = null)),
             if (s.catalog?.featured.isNotEmpty ?? false)
               _chip('★ Destaques', _categoryId == _featuredKey, () => setState(() => _categoryId = _featuredKey)),
+            if (s.catalog?.onPromotionAt(DateTime.now()).isNotEmpty ?? false)
+              _chip('Promoções', _categoryId == _promoKey, () => setState(() => _categoryId = _promoKey)),
             if (s.catalog?.bestSellers.isNotEmpty ?? false)
               _chip('Mais pedidos', _categoryId == _bestKey, () => setState(() => _categoryId = _bestKey)),
             for (final c in cats) _chip(c.name, _categoryId == c.id, () => setState(() => _categoryId = c.id)),
@@ -372,11 +376,14 @@ class _SaleScreenState extends State<SaleScreen> {
         final closed = !p.availableAt(now);
         final hours = todayLabel(p.availability, now);
         final soldOut = v.available <= 0 || closed;
+        // PRICE-002: shown on the device clock; the server charges what is active when the order is placed.
+        final promo = v.promotionAt(now);
+        final price = promo?.priceMinor ?? v.priceMinor;
         final name = p.variants.length > 1 ? '${p.name} · ${v.name}' : p.name;
         return Semantics(
           button: !soldOut && !s.offline,
           enabled: !soldOut && !s.offline,
-          label: '$name, ${formatBrl(v.priceMinor)}${p.hasAllergenWarning ? ', contém alergênicos declarados' : ''}${closed ? ', fora do horário' : soldOut ? ', esgotado' : s.offline ? ', indisponível sem conexão' : ', adicionar ao pedido'}',
+          label: '$name, ${promo == null ? '' : 'em promoção, de ${formatBrl(v.priceMinor)} por '}${formatBrl(price)}${p.hasAllergenWarning ? ', contém alergênicos declarados' : ''}${closed ? ', fora do horário' : soldOut ? ', esgotado' : s.offline ? ', indisponível sem conexão' : ', adicionar ao pedido'}',
           child: Card(
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -416,7 +423,18 @@ class _SaleScreenState extends State<SaleScreen> {
                       style: TextStyle(color: closed ? Brand.cautionInk : Brand.ink600, fontSize: 13, fontWeight: FontWeight.w600)),
                 const Spacer(),
                 Row(children: [
-                  Text(formatBrl(v.priceMinor), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Brand.forest800)),
+                  if (promo == null)
+                    Text(formatBrl(price), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Brand.forest800))
+                  else
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Text(formatBrl(v.priceMinor),
+                          style: const TextStyle(fontSize: 13, color: Brand.ink600, decoration: TextDecoration.lineThrough)),
+                      Text(formatBrl(price), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Brand.forest700)),
+                    ]),
+                  if (promo != null) ...[
+                    const SizedBox(width: 8),
+                    Flexible(child: Pill(promo.label.isEmpty ? 'Promoção' : promo.label, bg: Brand.forest100, fg: Brand.forest700)),
+                  ],
                   const Spacer(),
                   closed
                       ? const Pill('Fora do horário', bg: Brand.cautionBg, fg: Brand.cautionInk)

@@ -200,3 +200,31 @@ estrela; Mais pedidos listou Chicken Crispy e Batata crocante, os produtos com v
 
 **Não validado:** caixa (PDV) e app Windows; atualização de mais pedidos durante uma sessão longa (a lista muda com o
 próximo catálogo). KUI-007 continua `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Preços promocionais por período — PRICE-002 parcial, KUI-007 (2026-12-21)
+
+**Implementado:** migration `0010_price_promotions.sql` (tabela `price_promotions` com RLS e FK composta;
+`order_items.regular_unit_price_minor` e `promotion_id` com CHECK de coerência). API `/v1/admin/promotions` (listar,
+criar, encerrar), auditada. A cotação e o pedido cobram o menor entre o preço normal e a promoção em vigor (relógio do
+banco); o item do pedido guarda o preço normal e a promoção aplicada. O catálogo leva as promoções não terminadas; o
+terminal mostra preço riscado, chamada e filtro "Promoções" e estima o carrinho com o preço promocional. Página
+"Promoções" no One Manager e indicação "promoção (normal R$ …)" na lista de pedidos. Decisões na ADR 0012.
+
+**Testes automáticos:** fundação 11/11, contracts 6/6, payment-adapters 5/5, peripheral-adapters 4/4, simulador 3/3,
+API 63/63 (3 novos em `price-promotions.test.ts`: 7 entradas inválidas recusadas, inclusive loja de outra empresa;
+sobreposição recusada e período adjacente aceito; três criações simultâneas sobrepostas → exatamente uma aceita;
+isolamento entre empresas na listagem e no encerramento; promoção agendada não é cobrada, a em vigor é cobrada na
+cotação e no pedido com snapshot; encerrar volta ao preço normal sem alterar o pedido feito; encerrar de novo é
+idempotente; baixar o preço normal abaixo da promoção faz valer o preço normal). Terminal: `flutter analyze` sem
+problemas, `flutter test` 16/16 (início inclusivo, fim exclusivo, menor promoção vence, nunca acima do normal,
+entrada malformada ignorada, catálogo antigo sem promoções). Typecheck e `next build` sem erros.
+
+**E2E (One Manager + moto g 20, simulação, 21/12):** o painel recusou R$ 25,00 para o Classic Burger (normal
+R$ 22,90) com mensagem em português e aceitou R$ 17,90 "Oferta do dia" para o dia, já "Em vigor". No celular apareceu
+o filtro "Promoções" com o cartão R$ 22,90 riscado, R$ 17,90 e a chamada; 2 unidades deram R$ 35,80 no carrinho e no
+total calculado pelo servidor; Pix simulado aprovado (pedido nº 1). No painel o pedido mostra "promoção (normal
+R$ 22,90)". "Encerrar" deixou a promoção como Cancelada; no celular o filtro sumiu e o preço voltou a R$ 22,90.
+
+**Não validado:** caixa (PDV) e app Windows; aparelho com relógio errado (o servidor cobra o valor certo, mas a
+exibição antes do pagamento pode divergir); lojas fora do horário de Brasília no formulário do painel. Agendamento de
+mudança permanente de preço continua pendente. PRICE-002 e KUI-007 continuam `PENDENTE_VALIDACAO_COMERCIAL`.

@@ -8,7 +8,8 @@ class CartLine {
 
   /// Customer note for this line (KSEL-005), e.g. "sem cebola". Shown to staff; never changes the price.
   String? note;
-  int get subtotalMinor => variant.priceMinor * quantity;
+  /// Estimate with the promotion active on the device clock; checkout shows the server's total.
+  int get subtotalMinor => variant.currentPriceMinor * quantity;
 }
 
 /// Same rules as the API: trimmed, no control characters, blank = none, length-limited.

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type {
   AvailabilityWindow, Nutrition,
-  BranchCreateRequest, CategoryUpsert, PriceSetRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
+  BranchCreateRequest, CategoryUpsert, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import { AuditService } from '../audit/audit.service.js';
 import type { DevicePrincipal, TenantAdmin } from '../auth/principal.js';
@@ -60,6 +60,17 @@ const productInfo = (row: Record<string, unknown>) => ({
 });
 
 const iso = (d: Date) => d.toISOString();
+
+const promotionView = (r: Record<string, any>) => {
+  const now = Date.now();
+  const status = r.cancelled_at ? 'CANCELLED' : (r.ends_at as Date).getTime() <= now ? 'ENDED'
+    : (r.starts_at as Date).getTime() > now ? 'SCHEDULED' : 'ACTIVE';
+  return {
+    id: r.id, branchId: r.branch_id, variantId: r.variant_id, amountMinor: r.amount_minor, label: r.label,
+    startsAt: iso(r.starts_at), endsAt: iso(r.ends_at), cancelledAt: r.cancelled_at ? iso(r.cancelled_at) : null,
+    regularPriceMinor: r.regular_minor ?? null, status, createdAt: iso(r.created_at),
+  };
+};
 
 @Injectable()
 export class CatalogService {
@@ -214,6 +225,59 @@ export class CatalogService {
       [tenantId, branchId, variantId]);
   }
 
+  // ---------- promotions (PRICE-002, KUI-007) ----------
+  /** Not ended, or ended/cancelled in the last 30 days (history for the panel). */
+  async listPromotions(p: TenantAdmin) {
+    return this.db.tx(this.ctx(p), async c => (await c.query(
+      `SELECT pp.*, bp.amount_minor AS regular_minor FROM price_promotions pp
+       LEFT JOIN branch_prices bp ON bp.tenant_id = pp.tenant_id AND bp.branch_id = pp.branch_id AND bp.variant_id = pp.variant_id
+       WHERE COALESCE(pp.cancelled_at, pp.ends_at) > now() - interval '30 days'
+       ORDER BY pp.starts_at DESC LIMIT 500`)).rows.map(promotionView));
+  }
+
+  /**
+   * A promotion needs a regular price at the branch, must be below it, may not end in the past and may not overlap
+   * another live promotion of the same variant at the same branch. The branch price row is locked so two concurrent
+   * creations cannot both pass the overlap check.
+   */
+  async createPromotion(p: TenantAdmin, b: PromotionCreateRequest, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      const base = (await c.query(
+        'SELECT amount_minor FROM branch_prices WHERE branch_id = $1 AND variant_id = $2 FOR UPDATE', [b.branchId, b.variantId])).rows[0];
+      if (!base) throw new AppError('VALIDATION_FAILED', 400, 'The variant has no price at this branch');
+      if (b.amountMinor >= base.amount_minor) throw new AppError('VALIDATION_FAILED', 400, 'A promotional price must be below the regular price');
+      if (Date.parse(b.endsAt) <= Date.now()) throw new AppError('VALIDATION_FAILED', 400, 'The promotion would already be over');
+      const overlap = (await c.query(
+        `SELECT 1 FROM price_promotions WHERE branch_id = $1 AND variant_id = $2 AND cancelled_at IS NULL
+           AND starts_at < $4 AND ends_at > $3 LIMIT 1`, [b.branchId, b.variantId, b.startsAt, b.endsAt])).rows[0];
+      if (overlap) throw new AppError('CONFLICT', 409, 'Another promotion for this item overlaps this period');
+      const r = (await c.query(
+        `INSERT INTO price_promotions(tenant_id, branch_id, variant_id, amount_minor, label, starts_at, ends_at, created_by_user_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [p.tenantId, b.branchId, b.variantId, b.amountMinor, b.label, b.startsAt, b.endsAt, p.userId])).rows[0];
+      await this.bump(c, b.branchId);
+      await this.audit.record(c, p.tenantId, this.actor(p), 'PROMOTION_CREATED', 'price_promotion', r.id, cid, {
+        branchId: b.branchId, variantId: b.variantId, amountMinor: b.amountMinor, regularMinor: base.amount_minor,
+        startsAt: b.startsAt, endsAt: b.endsAt,
+      });
+      return promotionView({ ...r, regular_minor: base.amount_minor });
+    });
+  }
+
+  /** Ends a promotion now. Idempotent for an already cancelled one; an ended one cannot be cancelled. */
+  async cancelPromotion(p: TenantAdmin, id: string, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      const cur = (await c.query('SELECT * FROM price_promotions WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      if (!cur) throw notFound();
+      if (cur.cancelled_at) return promotionView(cur);
+      if ((cur.ends_at as Date).getTime() <= Date.now()) throw new AppError('CONFLICT', 409, 'The promotion has already ended');
+      const r = (await c.query('UPDATE price_promotions SET cancelled_at = now() WHERE id = $1 RETURNING *', [id])).rows[0];
+      await this.bump(c, cur.branch_id);
+      await this.audit.record(c, p.tenantId, this.actor(p), 'PROMOTION_CANCELLED', 'price_promotion', id, cid, { branchId: cur.branch_id, variantId: cur.variant_id });
+      return promotionView(r);
+    });
+  }
+
   /** Price changes never affect existing orders: items keep their own snapshot. */
   async setPrice(p: TenantAdmin, b: PriceSetRequest, cid: string) {
     return this.db.tx(this.ctx(p), async c => {
@@ -265,6 +329,15 @@ export class CatalogService {
       // CAT-011: a device only receives products of its channel; time windows travel with the product.
       const windows = await windowsByProduct(c);
       const timezone = (await c.query('SELECT timezone FROM branches WHERE id = $1', [p.branchId])).rows[0].timezone as string;
+      // PRICE-002: promotions not yet ended at this branch; terminals choose the active one for display only.
+      const promos = new Map<string, { priceMinor: number; label: string; startsAt: string; endsAt: string }[]>();
+      for (const x of (await c.query(
+        `SELECT variant_id, amount_minor, label, starts_at, ends_at FROM price_promotions
+         WHERE branch_id = $1 AND cancelled_at IS NULL AND ends_at > now() ORDER BY starts_at`, [p.branchId])).rows) {
+        const list = promos.get(x.variant_id) ?? [];
+        list.push({ priceMinor: x.amount_minor, label: x.label, startsAt: iso(x.starts_at), endsAt: iso(x.ends_at) });
+        promos.set(x.variant_id, list);
+      }
       const products = new Map<string, { id: string; categoryId: string; name: string; description: string; availability: AvailabilityWindow[]; featured: boolean; variants: unknown[] } & ReturnType<typeof productInfo>>();
       for (const r of rows) {
         let pr = products.get(r.product_id);
@@ -272,7 +345,10 @@ export class CatalogService {
           pr = { id: r.product_id, categoryId: r.category_id, name: r.product_name, description: r.description, ...productInfo(r), availability: windows.get(r.product_id) ?? [], featured: r.featured, variants: [] };
           products.set(r.product_id, pr);
         }
-        pr.variants.push({ id: r.id, sku: r.sku, barcode: r.barcode, name: r.name, priceMinor: r.amount_minor, available: Number(r.available) });
+        pr.variants.push({
+          id: r.id, sku: r.sku, barcode: r.barcode, name: r.name, priceMinor: r.amount_minor, available: Number(r.available),
+          promotions: (promos.get(r.id) ?? []).filter(x => x.priceMinor < r.amount_minor).slice(0, 10),
+        });
       }
       // KUI-007: aggregated paid units only (no customer data), restricted to products this device can see.
       const best = (await c.query(

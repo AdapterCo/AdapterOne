@@ -2,7 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import type { ActionResult } from '@/components/ActionForm';
-import { api, describe } from '@/lib/api';
+import { api, ApiError, describe } from '@/lib/api';
 import { ALLERGENS, NUTRIENTS, WEEKDAYS, parseClock, parseMoney, parseNutrient, parsePercentBp } from '@/lib/format';
 
 /**
@@ -185,6 +185,41 @@ export async function createCoupon(_: ActionResult | null, d: FormData) {
     }
     await api('POST', '/v1/admin/coupons', body);
     return `Cupom ${String(body.code).toUpperCase()} criado.`;
+  });
+}
+
+/** PRICE-002: API reasons the manager can act on, in Portuguese. */
+const PROMOTION_REASONS: [RegExp, string][] = [
+  [/no price at this branch/, 'O item não tem preço nesta loja. Defina o preço no Catálogo antes.'],
+  [/below the regular price/, 'O preço promocional precisa ser menor que o preço normal da loja.'],
+  [/already be over/, 'O fim da promoção já passou.'],
+  [/overlaps/, 'Já existe uma promoção deste item nesta loja nesse período. Encerre a outra ou escolha outras datas.'],
+];
+
+export async function createPromotion(_: ActionResult | null, d: FormData) {
+  return run('/promotions', async () => {
+    const amountMinor = parseMoney(s(d, 'price'));
+    if (amountMinor === null || amountMinor <= 0) return { ok: false, message: 'Preço inválido. Use o formato 19,90.' };
+    const startsAt = brasilia(s(d, 'startsAt')), endsAt = brasilia(s(d, 'endsAt'));
+    if (!startsAt || !endsAt) return { ok: false, message: 'Informe início e fim.' };
+    if (endsAt <= startsAt) return { ok: false, message: 'O fim precisa ser depois do início.' };
+    try {
+      await api('POST', '/v1/admin/promotions', {
+        branchId: s(d, 'branchId'), variantId: s(d, 'variantId'), amountMinor, label: s(d, 'label'), startsAt, endsAt,
+      });
+    } catch (e) {
+      const reason = e instanceof ApiError ? PROMOTION_REASONS.find(([re]) => re.test(e.message))?.[1] : undefined;
+      if (reason) return { ok: false, message: reason };
+      throw e;
+    }
+    return 'Promoção criada. Os terminais mostram no próximo catálogo; a API já cobra o preço no período.';
+  });
+}
+
+export async function cancelPromotion(_: ActionResult | null, d: FormData) {
+  return run('/promotions', async () => {
+    await api('POST', `/v1/admin/promotions/${encodeURIComponent(s(d, 'id'))}/cancel`);
+    return 'Promoção encerrada. Pedidos já feitos mantêm o preço.';
   });
 }
 
