@@ -243,6 +243,46 @@ void main() {
     expect(cleanNote('x' * 200)!.length, 140);
   });
 
+  test('modifiers: old catalogs have none; malformed skipped; options split lines, order-independent merge, price estimate', () {
+    expect(Catalog.fromPayload(_payload()).products.single.modifierGroups, isEmpty);
+    final j = jsonDecode(_payload()) as Map<String, dynamic>;
+    (j['products'] as List).first['modifierGroups'] = [
+      {'id': 'g1', 'name': 'Ponto da carne', 'minSelect': 1, 'maxSelect': 1, 'options': [
+        {'id': 'm1', 'name': 'Ao ponto', 'priceMinor': 0},
+        {'id': 'bad', 'name': 'Negativo', 'priceMinor': -5},
+      ]},
+      {'id': 'g2', 'name': 'Adicionais', 'minSelect': 0, 'maxSelect': 2, 'options': [
+        {'id': 'm2', 'name': 'Bacon', 'priceMinor': 400},
+        {'id': 'm3', 'name': 'Ovo', 'priceMinor': 250},
+      ]},
+      {'name': 'sem id'},
+    ];
+    final p = Catalog.fromPayload(jsonEncode(j)).products.single;
+    expect(p.modifierGroups.map((g) => [g.name, g.rule, g.options.length]), [
+      ['Ponto da carne', 'Escolha 1', 1],
+      ['Adicionais', 'Opcional · até 2', 2],
+    ]);
+    final v = p.variants.single;
+    final [aoPonto] = p.modifierGroups[0].options;
+    final [bacon, ovo] = p.modifierGroups[1].options;
+    final cart = Cart()
+      ..add(v, 'Classic Burger', modifiers: [aoPonto, bacon, ovo])
+      ..add(v, 'Classic Burger', modifiers: [aoPonto, ovo, bacon]) // same set, other order: merged
+      ..add(v, 'Classic Burger', modifiers: [aoPonto]);
+    expect(cart.lines.map((l) => [l.quantity, l.modifiersLabel, l.subtotalMinor]), [
+      [2, 'Ao ponto · + Bacon · + Ovo', (2290 + 650) * 2],
+      [1, 'Ao ponto', 2290],
+    ]);
+    expect(cart.add(v, 'Classic Burger'), isFalse, reason: '3 available across all lines');
+    expect(cart.toRequestItems(), [
+      {'variantId': 'v1', 'quantity': 2, 'modifierIds': ['m1', 'm2', 'm3']},
+      {'variantId': 'v1', 'quantity': 1, 'modifierIds': ['m1']},
+    ]);
+    cart.decrementLine(cart.lines.first);
+    expect(cart.increment(cart.lines.first), isTrue, reason: 'increment keeps the options');
+    expect(cart.lines.first.quantity, 2);
+  });
+
   test('cart sends only the coupon code; a cart change drops the server discount preview', () {
     final v = Catalog.fromPayload(_payload()).products.single.variants.single;
     final cart = Cart()..add(v, 'Burger');

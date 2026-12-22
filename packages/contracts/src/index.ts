@@ -324,12 +324,33 @@ export const CatalogVariant = z.object({
   /** PRICE-002: promotions not yet ended, by start; terminals pick the one active on their clock for display. */
   promotions: z.array(CatalogPromotion).max(10),
 });
+/** KSEL-004: a group of options for one product, e.g. "Adicionais" (0..3) or "Ponto da carne" (exactly 1). */
+export const CatalogModifierGroup = z.object({
+  id: Uuid, name: z.string(), minSelect: z.int().min(0).max(10), maxSelect: z.int().min(1).max(10),
+  options: z.array(z.object({ id: Uuid, name: z.string(), priceMinor: MoneyMinor })).max(30),
+});
+export const ModifierGroupCreateRequest = z.strictObject({
+  productId: Uuid,
+  name: z.string().trim().min(1).max(40).regex(/^[^\p{Cc}]*$/u, 'Control characters are not allowed'),
+  minSelect: z.int().min(0).max(10).default(0),
+  maxSelect: z.int().min(1).max(10),
+  sortOrder: z.int().min(0).max(1000).default(0),
+}).refine(g => g.minSelect <= g.maxSelect, { path: ['minSelect'], message: 'minSelect must be <= maxSelect' });
+export const ModifierCreateRequest = z.strictObject({
+  groupId: Uuid,
+  name: z.string().trim().min(1).max(40).regex(/^[^\p{Cc}]*$/u, 'Control characters are not allowed'),
+  /** Extra charged per unit; 0 for removals ("sem cebola"). */
+  priceMinor: z.int().min(0).max(100000).default(0),
+  sortOrder: z.int().min(0).max(1000).default(0),
+});
 export const CatalogProduct = z.object({
   id: Uuid, categoryId: Uuid, name: z.string(), description: z.string(),
   allergens: z.array(Allergen), mayContain: z.array(Allergen), nutrition: Nutrition.nullable(),
   /** CAT-011: empty = always. The server enforces it at quote/order time; terminals use it for display. */
   availability: z.array(AvailabilityWindow),
   featured: z.boolean(),
+  /** KSEL-004: active groups with their active options, by sort order. */
+  modifierGroups: z.array(CatalogModifierGroup).max(10),
   variants: z.array(CatalogVariant),
 });
 export const CatalogPayload = z.object({
@@ -359,7 +380,11 @@ export const SignedCatalog = z.object({
 const FreeText = (max: number) => z.string().trim().max(max).regex(/^[^\p{Cc}]*$/u, 'Control characters are not allowed')
   .transform(v => (v === '' ? undefined : v));
 export const Fulfillment = z.enum(['DINE_IN', 'TAKEAWAY']);
-export const OrderLineRequest = z.strictObject({ variantId: Uuid, quantity: Quantity, note: FreeText(140).optional() });
+export const OrderLineRequest = z.strictObject({
+  variantId: Uuid, quantity: Quantity, note: FreeText(140).optional(),
+  /** KSEL-004: chosen options (add-ons, removals). The server checks them against the product's groups and prices them. */
+  modifierIds: z.array(Uuid).max(20).optional(),
+});
 export const QuoteRequest = z.strictObject({
   items: z.array(OrderLineRequest).min(1).max(50),
   couponCode: CouponCode.optional(),
@@ -373,6 +398,8 @@ export const OrderItem = z.object({
   unitPriceMinor: PositiveMoneyMinor, subtotalMinor: MoneyMinor, note: z.string().nullable(),
   /** PRICE-002: regular price when a promotion lowered unitPriceMinor, else null. Snapshot at order time. */
   regularUnitPriceMinor: PositiveMoneyMinor.nullable(),
+  /** KSEL-004: options chosen, snapshot at order time; their sum per unit is already in unitPriceMinor. */
+  modifiers: z.array(z.object({ id: Uuid, group: z.string(), name: z.string(), priceMinor: MoneyMinor })),
 });
 export const AppliedCoupon = z.object({ code: z.string(), description: z.string(), discountMinor: PositiveMoneyMinor });
 export const Quote = z.object({
@@ -433,6 +460,8 @@ export type AvailabilityWindow = z.infer<typeof AvailabilityWindow>;
 export type PriceSetRequest = z.infer<typeof PriceSetRequest>;
 export type PromotionCreateRequest = z.infer<typeof PromotionCreateRequest>;
 export type PriceChangeCreateRequest = z.infer<typeof PriceChangeCreateRequest>;
+export type ModifierGroupCreateRequest = z.infer<typeof ModifierGroupCreateRequest>;
+export type ModifierCreateRequest = z.infer<typeof ModifierCreateRequest>;
 export type StockAdjustRequest = z.infer<typeof StockAdjustRequest>;
 export type CatalogPayload = z.infer<typeof CatalogPayload>;
 export type SignedCatalog = z.infer<typeof SignedCatalog>;

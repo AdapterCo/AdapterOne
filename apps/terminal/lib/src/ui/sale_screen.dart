@@ -70,9 +70,21 @@ class _SaleScreenState extends State<SaleScreen> {
     });
   }
 
-  void _add(CatalogVariant v, String name) {
+  /// KSEL-004: a product with option groups opens the chooser first; cancelling adds nothing.
+  Future<void> _add(CatalogVariant v, String name, [CatalogProduct? p]) async {
     _touch();
-    final ok = cart.add(v, name);
+    var modifiers = const <ModifierOption>[];
+    final groups = p?.modifierGroups ?? const <ModifierGroup>[];
+    if (groups.isNotEmpty) {
+      final chosen = await showDialog<List<ModifierOption>>(
+        context: context,
+        builder: (_) => ModifierDialog(title: name, basePriceMinor: v.currentPriceMinor, groups: groups),
+      );
+      if (chosen == null || !mounted) return;
+      modifiers = chosen;
+      _touch();
+    }
+    final ok = cart.add(v, name, modifiers: modifiers);
     setState(() => _toast = ok ? null : 'Quantidade máxima disponível atingida para $name.');
   }
 
@@ -106,7 +118,7 @@ class _SaleScreenState extends State<SaleScreen> {
       final hours = todayLabel(p.availability, DateTime.now());
       return setState(() => _toast = '${p.name} está fora do horário de venda${hours == null ? '' : ' ($hours)'}.');
     }
-    _add(v, p?.name ?? v.name);
+    _add(v, p?.name ?? v.name, p);
   }
 
   /// Asks the server to price the cart with the code. Only a server quote fills in the discount.
@@ -387,7 +399,7 @@ class _SaleScreenState extends State<SaleScreen> {
           child: Card(
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: soldOut || s.offline ? null : () => _add(v, name),
+            onTap: soldOut || s.offline ? null : () => _add(v, name, p),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -411,7 +423,7 @@ class _SaleScreenState extends State<SaleScreen> {
                   if (p.hasConsumerInfo)
                     IconButton(
                       tooltip: 'Informações de ${p.name}',
-                      onPressed: () => _showInfo(p, soldOut || s.offline ? null : () => _add(v, name)),
+                      onPressed: () => _showInfo(p, soldOut || s.offline ? null : () => _add(v, name, p)),
                       icon: const Icon(Icons.info_outline, color: Brand.forest700),
                     ),
                 ]),
@@ -464,6 +476,8 @@ class _SaleScreenState extends State<SaleScreen> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(l.productName, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (l.modifiersLabel != null)
+                      Text(l.modifiersLabel!, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Brand.ink600)),
                     if (l.note != null)
                       Text(l.note!, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontStyle: FontStyle.italic, color: Brand.ink600)),
                     Text(formatBrl(l.subtotalMinor), style: const TextStyle(color: Brand.ink600)),

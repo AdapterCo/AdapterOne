@@ -259,3 +259,33 @@ Classic Burger ficou de volta em R$ 22,90.
 
 **Não validado:** caixa (PDV) e app Windows; aprovação de mudança de preço e histórico por item (PRICE-004). PRICE-002
 continua `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Adicionais e retirada de ingredientes — KSEL-004 (2026-12-21)
+
+**Implementado:** migration `0012_modifiers.sql` (`modifier_groups` e `modifiers` com RLS, FK composta e nomes
+únicos; `order_items.modifiers` e `modifiers_minor` com CHECK). API: `GET /v1/admin/products/{id}/modifiers`,
+criação de grupos e opções e ativação/desativação, auditadas. A cotação e o pedido recebem só `modifierIds`, conferem
+grupo, situação e mínimo/máximo (inclusive grupos obrigatórios omitidos) e somam os acréscimos ao preço unitário. O
+catálogo assinado leva grupos e opções ativos. Totem: janela de escolha, opções no carrinho e na estimativa. Painel:
+seção "Adicionais e ingredientes" na página do produto e opções na lista de pedidos. Decisões na ADR 0014.
+
+**Testes automáticos:** fundação 11/11, contracts 6/6, payment-adapters 5/5, peripheral-adapters 4/4, simulador 3/3,
+API 69/69 (3 novos em `modifiers.test.ts`: mínimo acima do máximo, máximo acima de 10, caractere de controle, produto
+e grupo de outra empresa, nome repetido, acréscimo acima do teto e fracionário recusados; ordem e conteúdo no catálogo
+assinado, sem vazar para outra empresa; grupo obrigatório omitido, excesso no grupo, opção repetida e opção de outra
+empresa recusados; mesmas opções em outra ordem juntam, opções diferentes separam; preço e snapshot corretos; opção
+desativada depois do pedido não altera o pedido e passa a ser recusada; grupo obrigatório desativado deixa de ser
+exigido; promoção mantém o acréscimo por cima). Terminal: `flutter analyze` sem problemas, `flutter test` 17/17
+(catálogo antigo sem grupos, entrada malformada ignorada, junção independente da ordem, estimativa com acréscimos,
+requisição só com ids, incremento mantém as opções). Typecheck e `next build` sem erros.
+
+**E2E (One Manager + moto g 20, simulação, 21/12):** no painel criei para o Classic Burger os grupos "Ponto da carne"
+(escolha única obrigatória: Ao ponto, Bem passado), "Adicionais" (até 2: Bacon + R$ 4,00, Queijo extra + R$ 3,00) e
+"Retirar" (até 3: Sem cebola, Sem picles); o acréscimo "abc" foi recusado com mensagem em português. No celular, tocar
+no Classic Burger abriu a janela com "Adicionar" bloqueado até escolher o ponto; Ao ponto + Bacon + Sem cebola mostrou
+"Adicionar · R$ 26,90". Um segundo, Bem passado, ficou em outra linha; aumentar a primeira para 2 manteve as opções.
+Total do servidor R$ 76,70 (2 × 26,90 + 22,90), igual ao carrinho; Pix simulado aprovado (pedido nº 3). O painel mostra
+"Ao ponto · + Bacon (R$ 4,00) · Sem cebola" no pedido.
+
+**Não validado:** caixa (PDV) e app Windows; exibição na cozinha e no comprovante (F5/impressora). KSEL-004 continua
+`PENDENTE_VALIDACAO_COMERCIAL`.

@@ -98,6 +98,53 @@ export async function updateProductAvailability(_: ActionResult | null, d: FormD
 }
 
 /** KUI-007: shows the product under "Destaques" on terminals. */
+// ---------- KSEL-004: adicionais e ingredientes ----------
+const productPath = (d: FormData) => `/catalog/${encodeURIComponent(s(d, 'productId'))}`;
+
+export async function createModifierGroup(_: ActionResult | null, d: FormData) {
+  return run(productPath(d), async () => {
+    const minSelect = Number(s(d, 'minSelect')), maxSelect = Number(s(d, 'maxSelect'));
+    if (!Number.isInteger(minSelect) || !Number.isInteger(maxSelect) || minSelect < 0 || maxSelect < 1 || maxSelect > 10 || minSelect > maxSelect) {
+      return { ok: false, message: 'Mínimo e máximo inválidos: o máximo vai de 1 a 10 e o mínimo não pode passar do máximo.' };
+    }
+    try {
+      await api('POST', '/v1/admin/modifier-groups', {
+        productId: s(d, 'productId'), name: s(d, 'name'), minSelect, maxSelect, sortOrder: Number(s(d, 'sortOrder') || 0),
+      });
+    } catch (e) {
+      if (e instanceof ApiError && /already has a group/.test(e.message)) return { ok: false, message: 'Este produto já tem um grupo com esse nome.' };
+      if (e instanceof ApiError && /at most 10/.test(e.message)) return { ok: false, message: 'Um produto tem no máximo 10 grupos ativos.' };
+      throw e;
+    }
+    return 'Grupo criado. Adicione as opções; ele aparece no totem quando tiver pelo menos uma opção ativa.';
+  });
+}
+
+export async function createModifier(_: ActionResult | null, d: FormData) {
+  return run(productPath(d), async () => {
+    const raw = s(d, 'price');
+    const priceMinor = raw === '' ? 0 : parseMoney(raw);
+    if (priceMinor === null || priceMinor < 0 || priceMinor > 100000) return { ok: false, message: 'Acréscimo inválido. Use o formato 4,00 (até R$ 1.000,00) ou deixe em branco.' };
+    try {
+      await api('POST', '/v1/admin/modifiers', { groupId: s(d, 'groupId'), name: s(d, 'name'), priceMinor });
+    } catch (e) {
+      if (e instanceof ApiError && /already has an option/.test(e.message)) return { ok: false, message: 'Este grupo já tem uma opção com esse nome.' };
+      if (e instanceof ApiError && /at most 30/.test(e.message)) return { ok: false, message: 'Um grupo tem no máximo 30 opções ativas.' };
+      throw e;
+    }
+    return 'Opção adicionada. Os terminais recebem no próximo catálogo.';
+  });
+}
+
+export async function setModifierActive(_: ActionResult | null, d: FormData) {
+  return run(productPath(d), async () => {
+    const path = s(d, 'kind') === 'group' ? 'modifier-groups' : 'modifiers';
+    const on = s(d, 'active') === 'true';
+    await api('POST', `/v1/admin/${path}/${encodeURIComponent(s(d, 'id'))}/${on ? 'enable' : 'disable'}`);
+    return on ? 'Reativado.' : 'Desativado. Pedidos já feitos mantêm o que foi escolhido.';
+  });
+}
+
 export async function toggleFeatured(_: ActionResult | null, d: FormData) {
   return run('/catalog', async () => {
     const featured = s(d, 'featured') === 'true';

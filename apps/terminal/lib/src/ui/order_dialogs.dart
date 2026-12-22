@@ -1,7 +1,126 @@
 import 'package:flutter/material.dart';
 
 import '../core/cart.dart';
+import '../core/catalog.dart';
+import '../core/money.dart';
 import '../theme.dart';
+
+/// KSEL-004: choose a product's options before adding it. Returns the chosen options in group order, or null when
+/// cancelled. "Adicionar" is enabled only when every group's minimum is met; a group never exceeds its maximum.
+class ModifierDialog extends StatefulWidget {
+  const ModifierDialog({super.key, required this.title, required this.basePriceMinor, required this.groups});
+  final String title;
+  final int basePriceMinor;
+  final List<ModifierGroup> groups;
+  @override
+  State<ModifierDialog> createState() => _ModifierDialogState();
+}
+
+class _ModifierDialogState extends State<ModifierDialog> {
+  final Map<String, List<String>> _picked = {};
+
+  List<String> _of(ModifierGroup g) => _picked[g.id] ??= [];
+
+  void _toggle(ModifierGroup g, ModifierOption o) => setState(() {
+        final list = _of(g);
+        if (g.single) {
+          list
+            ..clear()
+            ..add(o.id);
+        } else if (list.contains(o.id)) {
+          list.remove(o.id);
+        } else if (list.length < g.maxSelect) {
+          list.add(o.id);
+        }
+      });
+
+  bool get _complete => widget.groups.every((g) => _of(g).length >= g.minSelect && _of(g).length <= g.maxSelect);
+
+  List<ModifierOption> get _chosen => [
+        for (final g in widget.groups)
+          for (final o in g.options)
+            if (_of(g).contains(o.id)) o,
+      ];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final total = widget.basePriceMinor + _chosen.fold<int>(0, (s, o) => s + o.priceMinor);
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final g in widget.groups) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 12, bottom: 4),
+                child: Row(children: [
+                  Expanded(child: Text(g.name, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800))),
+                  Text(g.rule, style: TextStyle(color: g.minSelect > 0 && _of(g).length < g.minSelect ? Brand.cautionInk : Brand.ink600)),
+                ]),
+              ),
+              for (final o in g.options)
+                _OptionTile(
+                  label: o.name,
+                  price: o.priceMinor > 0 ? '+ ${formatBrl(o.priceMinor)}' : null,
+                  selected: _of(g).contains(o.id),
+                  radio: g.single,
+                  // At the maximum, unchosen boxes are disabled so the rule is visible rather than silently ignored.
+                  enabled: g.single || _of(g).contains(o.id) || _of(g).length < g.maxSelect,
+                  onTap: () => _toggle(g, o),
+                ),
+            ],
+          ]),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
+        FilledButton(
+          onPressed: _complete ? () => Navigator.of(context).pop(_chosen) : null,
+          child: Text('Adicionar · ${formatBrl(total)}'),
+        ),
+      ],
+    );
+  }
+}
+
+class _OptionTile extends StatelessWidget {
+  const _OptionTile({required this.label, required this.price, required this.selected, required this.radio, required this.enabled, required this.onTap});
+  final String label;
+  final String? price;
+  final bool selected;
+  final bool radio;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        selected: selected,
+        enabled: enabled,
+        label: '$label${price == null ? '' : ', $price'}',
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: enabled ? onTap : null,
+          borderRadius: BorderRadius.circular(12),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Row(children: [
+              Icon(
+                radio
+                    ? (selected ? Icons.radio_button_checked : Icons.radio_button_unchecked)
+                    : (selected ? Icons.check_box : Icons.check_box_outline_blank),
+                color: enabled ? Brand.forest700 : Brand.cream200,
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Text(label, style: TextStyle(fontSize: 17, color: enabled ? Brand.ink900 : Brand.ink600))),
+              if (price != null) Text(price!, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            ]),
+          ),
+        ),
+      );
+}
 
 /// Edits a line note (KSEL-005). Returns the new text ('' clears it) or null when cancelled.
 /// Owns its controller so it is disposed only after the route is gone.

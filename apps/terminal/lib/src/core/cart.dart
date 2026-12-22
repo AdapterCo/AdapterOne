@@ -1,16 +1,27 @@
 import 'catalog.dart';
 
 class CartLine {
-  CartLine(this.variant, this.productName, this.quantity, [this.note]);
+  CartLine(this.variant, this.productName, this.quantity, [this.note, this.modifiers = const []]);
   final CatalogVariant variant;
   final String productName;
   int quantity;
 
+  /// KSEL-004: chosen options, in group order. Part of the line's identity, like the note.
+  final List<ModifierOption> modifiers;
+  String get modifierKey => modifierKeyOf(modifiers);
+  int get modifiersMinor => modifiers.fold(0, (s, m) => s + m.priceMinor);
+
+  /// "Ao ponto · + Bacon · Sem cebola" (null without options).
+  String? get modifiersLabel => modifiers.isEmpty ? null : modifiers.map((m) => m.priceMinor > 0 ? '+ ${m.name}' : m.name).join(' · ');
+
   /// Customer note for this line (KSEL-005), e.g. "sem cebola". Shown to staff; never changes the price.
   String? note;
   /// Estimate with the promotion active on the device clock; checkout shows the server's total.
-  int get subtotalMinor => variant.currentPriceMinor * quantity;
+  int get subtotalMinor => (variant.currentPriceMinor + modifiersMinor) * quantity;
 }
+
+/// Order-independent identity of a set of options (the server sorts them too).
+String modifierKeyOf(List<ModifierOption> mods) => (mods.map((m) => m.id).toList()..sort()).join(',');
 
 /// Same rules as the API: trimmed, no control characters, blank = none, length-limited.
 String? cleanNote(String? raw, {int max = 140}) {
@@ -65,23 +76,24 @@ class Cart {
 
   int _quantityOf(String variantId) => lines.where((l) => l.variant.id == variantId).fold(0, (s, l) => s + l.quantity);
 
-  CartLine? _line(String variantId, String? note) => lines.where((l) => l.variant.id == variantId && l.note == note).firstOrNull;
+  CartLine? _line(String variantId, String? note, [String modKey = '']) =>
+      lines.where((l) => l.variant.id == variantId && l.note == note && l.modifierKey == modKey).firstOrNull;
 
   /// Adds one unit to the line with this note (catalog taps use no note). Returns false when the line is at the
   /// limit or local availability for the product (summed over all its lines) is exhausted.
-  bool add(CatalogVariant v, String productName, {String? note}) {
-    final existing = _line(v.id, note);
+  bool add(CatalogVariant v, String productName, {String? note, List<ModifierOption> modifiers = const []}) {
+    final existing = _line(v.id, note, modifierKeyOf(modifiers));
     if ((existing?.quantity ?? 0) >= maxPerLine || _quantityOf(v.id) >= v.available) return false;
     if (existing != null) {
       existing.quantity++;
     } else {
-      lines.add(CartLine(v, productName, 1, note));
+      lines.add(CartLine(v, productName, 1, note, List.unmodifiable(modifiers)));
     }
     couponDiscountMinor = null;
     return true;
   }
 
-  bool increment(CartLine l) => add(l.variant, l.productName, note: l.note);
+  bool increment(CartLine l) => add(l.variant, l.productName, note: l.note, modifiers: l.modifiers);
 
   void decrementLine(CartLine l) {
     l.quantity--;
@@ -99,7 +111,7 @@ class Cart {
   void setNote(CartLine l, String? raw) {
     final note = cleanNote(raw);
     if (note == l.note) return;
-    final twin = _line(l.variant.id, note);
+    final twin = _line(l.variant.id, note, l.modifierKey);
     if (twin != null && !identical(twin, l)) {
       twin.quantity += l.quantity;
       lines.remove(l);
@@ -117,7 +129,13 @@ class Cart {
 
   /// The only thing sent to the server: variant ids and quantities. No prices.
   List<Map<String, Object>> toRequestItems() => [
-        for (final l in lines) {'variantId': l.variant.id, 'quantity': l.quantity, 'note': ?l.note},
+        for (final l in lines)
+          {
+            'variantId': l.variant.id,
+            'quantity': l.quantity,
+            'note': ?l.note,
+            if (l.modifiers.isNotEmpty) 'modifierIds': [for (final m in l.modifiers) m.id],
+          },
       ];
 
   /// Body for quote and order creation: item ids/quantities and, optionally, the coupon code.

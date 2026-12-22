@@ -37,6 +37,53 @@ class CatalogPromotion {
       ];
 }
 
+/// KSEL-004: one option of a group (an add-on with an extra price, or a removal at 0).
+class ModifierOption {
+  const ModifierOption({required this.id, required this.name, required this.priceMinor});
+  final String id;
+  final String name;
+  final int priceMinor;
+}
+
+/// KSEL-004: options of one product with a choice rule; the server enforces the same rule and the prices.
+class ModifierGroup {
+  const ModifierGroup({required this.id, required this.name, required this.minSelect, required this.maxSelect, required this.options});
+  final String id;
+  final String name;
+  final int minSelect;
+  final int maxSelect;
+  final List<ModifierOption> options;
+
+  /// Exactly one choice: shown as radio buttons.
+  bool get single => minSelect == 1 && maxSelect == 1;
+
+  String get rule => single
+      ? 'Escolha 1'
+      : minSelect == 0
+          ? 'Opcional · até $maxSelect'
+          : minSelect == maxSelect
+              ? 'Escolha $minSelect'
+              : 'Escolha de $minSelect a $maxSelect';
+
+  /// Catalogs signed before KSEL-004 have no groups; malformed entries are skipped rather than trusted.
+  static List<ModifierGroup> listFromJson(Object? raw) => [
+        if (raw is List)
+          for (final g in raw)
+            if (g is Map && g['id'] is String && g['name'] is String && g['minSelect'] is int && g['maxSelect'] is int && g['options'] is List)
+              ModifierGroup(
+                id: g['id'] as String,
+                name: g['name'] as String,
+                minSelect: g['minSelect'] as int,
+                maxSelect: g['maxSelect'] as int,
+                options: [
+                  for (final o in g['options'] as List)
+                    if (o is Map && o['id'] is String && o['name'] is String && o['priceMinor'] is int && (o['priceMinor'] as int) >= 0)
+                      ModifierOption(id: o['id'] as String, name: o['name'] as String, priceMinor: o['priceMinor'] as int),
+                ],
+              ),
+      ];
+}
+
 class CatalogVariant {
   CatalogVariant({
     required this.id,
@@ -84,6 +131,7 @@ class CatalogProduct {
     this.nutrition,
     this.availability = const [],
     this.featured = false,
+    this.modifierGroups = const [],
   });
   final String id;
   final String categoryId;
@@ -106,6 +154,9 @@ class CatalogProduct {
 
   /// KUI-007: marked by the establishment.
   final bool featured;
+
+  /// KSEL-004: chosen when the product is added; empty = added directly.
+  final List<ModifierGroup> modifierGroups;
 
   bool get hasAllergenWarning => allergens.isNotEmpty || mayContain.isNotEmpty;
   bool get hasConsumerInfo => hasAllergenWarning || nutrition != null || description.isNotEmpty;
@@ -159,6 +210,7 @@ class Catalog {
             nutrition: ProductNutrition.fromJson(p['nutrition']),
             availability: AvailabilityWindow.listFromJson(p['availability']),
             featured: p['featured'] == true,
+            modifierGroups: ModifierGroup.listFromJson(p['modifierGroups']),
             variants: [
               for (final v in p['variants'] as List)
                 CatalogVariant(

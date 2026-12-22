@@ -2,8 +2,11 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { api } from '@/lib/api';
-import { ALLERGENS, NUTRIENTS, WEEKDAYS, clock, decigrams } from '@/lib/format';
-import { updateProductAvailability, updateProductInfo } from '../../actions';
+import { ALLERGENS, NUTRIENTS, WEEKDAYS, clock, decigrams, money } from '@/lib/format';
+import { createModifier, createModifierGroup, setModifierActive, updateProductAvailability, updateProductInfo } from '../../actions';
+
+const groupRule = (min: number, max: number) =>
+  min === 1 && max === 1 ? 'escolha única obrigatória' : min === 0 ? `opcional, até ${max}` : min === max ? `escolha ${min}` : `escolha de ${min} a ${max}`;
 
 /** KSEL-007/008: consumer information of one product, exactly as the establishment declares it. */
 export default async function ProductInfoPage({ params }: { params: Promise<{ id: string }> }) {
@@ -11,7 +14,10 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
   const products = await api<any[]>('GET', '/v1/admin/products');
   const p = products.find(x => x.id === id);
   if (!p) notFound();
-  const branches = await api<any[]>('GET', '/v1/admin/branches');
+  const [branches, modifiers] = await Promise.all([
+    api<any[]>('GET', '/v1/admin/branches'),
+    api<any[]>('GET', `/v1/admin/products/${encodeURIComponent(id)}/modifiers`),
+  ]);
   const zones = [...new Set(branches.map(b => b.timezone as string))];
   const byDay = new Map<number, { startMinute: number; endMinute: number }[]>();
   for (const w of p.availability) byDay.set(w.weekday, [...(byDay.get(w.weekday) ?? []), w]);
@@ -115,6 +121,75 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
         </div>
         <div style={{ marginTop: 16 }}><Submit>Salvar informações</Submit></div>
       </ActionForm>
+      <div className="card" style={{ marginTop: 16 }}>
+        <h2>Adicionais e ingredientes</h2>
+        <p className="muted" style={{ fontSize: 13 }}>
+          Grupos de escolha mostrados no totem ao adicionar o produto: adicionais com acréscimo, ingredientes para retirar (R$ 0,00)
+          ou uma escolha obrigatória como o ponto da carne. O servidor confere as regras e cobra os acréscimos; pedidos já feitos
+          guardam o que foi escolhido. Grupos e opções não são apagados: desative para tirar do totem.
+        </p>
+        {modifiers.map(g => (
+          <div key={g.id} style={{ borderTop: '1px solid var(--line, #e2e8e1)', paddingTop: 10, marginTop: 10, opacity: g.active ? 1 : 0.6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <b>{g.name}</b>
+              <span className="muted" style={{ fontSize: 13 }}>{groupRule(g.minSelect, g.maxSelect)}{g.active ? '' : ' · desativado'}</span>
+              <ActionForm action={setModifierActive} className="">
+                <input type="hidden" name="kind" value="group" />
+                <input type="hidden" name="id" value={g.id} />
+                <input type="hidden" name="productId" value={p.id} />
+                <input type="hidden" name="active" value={String(!g.active)} />
+                <Submit className={g.active ? 'secondary' : ''}>{g.active ? 'Desativar grupo' : 'Reativar grupo'}</Submit>
+              </ActionForm>
+            </div>
+            <ul style={{ margin: '6px 0 8px', paddingLeft: 18 }}>
+              {g.options.map((o: any) => (
+                <li key={o.id} style={{ opacity: o.active ? 1 : 0.6, display: 'flex', gap: 10, alignItems: 'center', marginBottom: 4 }}>
+                  <span>{o.name}</span>
+                  <span className="muted">{o.priceMinor > 0 ? '+ ' + money(o.priceMinor) : 'sem acréscimo'}{o.active ? '' : ' · desativada'}</span>
+                  <ActionForm action={setModifierActive} className="">
+                    <input type="hidden" name="kind" value="option" />
+                    <input type="hidden" name="id" value={o.id} />
+                    <input type="hidden" name="productId" value={p.id} />
+                    <input type="hidden" name="active" value={String(!o.active)} />
+                    <Submit className="secondary">{o.active ? 'Desativar' : 'Reativar'}</Submit>
+                  </ActionForm>
+                </li>
+              ))}
+              {g.options.length === 0 && <li className="muted">Sem opções: o grupo só aparece no totem com pelo menos uma opção ativa.</li>}
+            </ul>
+            {g.active && (
+              <ActionForm action={createModifier} className="">
+                <input type="hidden" name="groupId" value={g.id} />
+                <input type="hidden" name="productId" value={p.id} />
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                  <div className="field" style={{ margin: 0 }}><label htmlFor={'mo-n-' + g.id}>Nova opção</label>
+                    <input id={'mo-n-' + g.id} name="name" required maxLength={40} placeholder="Ex.: Bacon, Sem cebola" /></div>
+                  <div className="field" style={{ margin: 0, width: 140 }}><label htmlFor={'mo-p-' + g.id}>Acréscimo em R$</label>
+                    <input id={'mo-p-' + g.id} name="price" inputMode="decimal" placeholder="0,00" /></div>
+                  <Submit>Adicionar opção</Submit>
+                </div>
+              </ActionForm>
+            )}
+          </div>
+        ))}
+        {modifiers.length === 0 && <p className="note">Nenhum grupo. O produto vai direto para o carrinho.</p>}
+        <h3 style={{ marginTop: 16 }}>Novo grupo</h3>
+        <ActionForm action={createModifierGroup} className="">
+          <input type="hidden" name="productId" value={p.id} />
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <div className="field" style={{ margin: 0 }}><label htmlFor="mg-name">Nome</label>
+              <input id="mg-name" name="name" required maxLength={40} placeholder="Ex.: Adicionais, Retirar" /></div>
+            <div className="field" style={{ margin: 0, width: 110 }}><label htmlFor="mg-min">Mínimo</label>
+              <input id="mg-min" name="minSelect" type="number" min={0} max={10} defaultValue={0} required /></div>
+            <div className="field" style={{ margin: 0, width: 110 }}><label htmlFor="mg-max">Máximo</label>
+              <input id="mg-max" name="maxSelect" type="number" min={1} max={10} defaultValue={1} required /></div>
+            <div className="field" style={{ margin: 0, width: 110 }}><label htmlFor="mg-sort">Ordem</label>
+              <input id="mg-sort" name="sortOrder" type="number" min={0} max={1000} defaultValue={modifiers.length} /></div>
+            <Submit>Criar grupo</Submit>
+          </div>
+        </ActionForm>
+        <p className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>Mínimo 1 torna a escolha obrigatória. Mínimo e máximo 1 vira escolha única no totem.</p>
+      </div>
     </>
   );
 }

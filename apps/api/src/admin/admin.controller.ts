@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import {
   BranchCreateRequest, CategoryUpsert, CouponCreateRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
-  PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
+  ModifierCreateRequest, ModifierGroupCreateRequest, PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import type { FastifyRequest } from 'fastify';
 import { AuditService } from '../audit/audit.service.js';
@@ -9,6 +9,7 @@ import { AdminGuard } from '../auth/guards.js';
 import { Principal, Roles, type TenantAdmin } from '../auth/principal.js';
 import { CatalogService } from '../catalog/catalog.service.js';
 import { parse, uuidParam } from '../common/validation.js';
+import { notFound } from '../common/errors.js';
 import { CouponsService } from '../coupons/coupons.service.js';
 import { Db } from '../db/db.js';
 import { DevicesService } from '../devices/devices.service.js';
@@ -21,6 +22,13 @@ import { PaymentsService } from '../payments/payments.service.js';
  * Authorization is per action (role) and per object (RLS + tenant-scoped queries).
  * There is deliberately no endpoint that sets a payment or order to paid.
  */
+/** "enable" | "disable" path segment; anything else is a 404 like an unknown route. */
+function toggle(action: string): boolean {
+  if (action === 'enable') return true;
+  if (action === 'disable') return false;
+  throw notFound();
+}
+
 @Controller('v1/admin')
 @UseGuards(AdminGuard)
 export class AdminController {
@@ -139,6 +147,30 @@ export class AdminController {
   @Post('promotions/:id/cancel') @HttpCode(200) @Roles('OWNER', 'MANAGER')
   cancelPromotion(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
     return this.catalog.cancelPromotion(p, uuidParam(id), String(r.id));
+  }
+
+  // ---------- modifiers (KSEL-004) ----------
+  @Get('products/:id/modifiers') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  listModifiers(@Principal() p: TenantAdmin, @Param('id') id: string) { return this.catalog.listModifiers(p, uuidParam(id)); }
+
+  @Post('modifier-groups') @Roles('OWNER', 'MANAGER')
+  createModifierGroup(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.catalog.createModifierGroup(p, parse(ModifierGroupCreateRequest, b), String(r.id));
+  }
+
+  @Post('modifier-groups/:id/:action') @HttpCode(200) @Roles('OWNER', 'MANAGER')
+  setModifierGroup(@Principal() p: TenantAdmin, @Param('id') id: string, @Param('action') action: string, @Req() r: FastifyRequest) {
+    return this.catalog.setModifierActive(p, 'group', uuidParam(id), toggle(action), String(r.id));
+  }
+
+  @Post('modifiers') @Roles('OWNER', 'MANAGER')
+  createModifier(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.catalog.createModifier(p, parse(ModifierCreateRequest, b), String(r.id));
+  }
+
+  @Post('modifiers/:id/:action') @HttpCode(200) @Roles('OWNER', 'MANAGER')
+  setModifier(@Principal() p: TenantAdmin, @Param('id') id: string, @Param('action') action: string, @Req() r: FastifyRequest) {
+    return this.catalog.setModifierActive(p, 'option', uuidParam(id), toggle(action), String(r.id));
   }
 
   // ---------- scheduled price changes (PRICE-002) ----------

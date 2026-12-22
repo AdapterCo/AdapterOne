@@ -8,7 +8,7 @@ import type { DevicePrincipal, TenantAdmin } from '../auth/principal.js';
 import { AppError, notFound } from '../common/errors.js';
 import { Db, isCheckViolation, isUniqueViolation, type Client } from '../db/db.js';
 import { CatalogSigner } from './catalog-signer.js';
-import type { PriceChangeCreateRequest } from '@adapter/contracts';
+import type { ModifierCreateRequest, ModifierGroupCreateRequest, PriceChangeCreateRequest } from '@adapter/contracts';
 import { applyDuePriceChanges } from './price-changes.js';
 
 /** KSEL-007: API field ↔ products column. Order matters only for SQL parameter lists. */
@@ -73,6 +73,23 @@ const promotionView = (r: Record<string, any>) => {
     regularPriceMinor: r.regular_minor ?? null, status, createdAt: iso(r.created_at),
   };
 };
+
+/** KSEL-004: active groups with their active options, per product, by sort order. Groups without options are left out. */
+async function activeModifierGroups(c: Client) {
+  const out = new Map<string, { id: string; name: string; minSelect: number; maxSelect: number; options: { id: string; name: string; priceMinor: number }[] }[]>();
+  const rows = (await c.query(
+    `SELECT g.id, g.product_id, g.name, g.min_select, g.max_select, m.id AS mid, m.name AS mname, m.price_minor
+     FROM modifier_groups g JOIN modifiers m ON m.tenant_id = g.tenant_id AND m.group_id = g.id AND m.active
+     WHERE g.active ORDER BY g.sort_order, g.name, m.sort_order, m.name`)).rows;
+  for (const r of rows) {
+    const list = out.get(r.product_id) ?? [];
+    let g = list.find(x => x.id === r.id);
+    if (!g) { g = { id: r.id, name: r.name, minSelect: r.min_select, maxSelect: r.max_select, options: [] }; list.push(g); }
+    if (g.options.length < 30) g.options.push({ id: r.mid, name: r.mname, priceMinor: r.price_minor });
+    out.set(r.product_id, list);
+  }
+  return out;
+}
 
 const priceChangeView = (r: Record<string, any>) => ({
   id: r.id, branchId: r.branch_id, variantId: r.variant_id, amountMinor: r.amount_minor, effectiveAt: iso(r.effective_at),
@@ -289,6 +306,72 @@ export class CatalogService {
     });
   }
 
+  // ---------- modifiers (KSEL-004) ----------
+  async listModifiers(p: TenantAdmin, productId: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      if (!(await c.query('SELECT 1 FROM products WHERE id = $1', [productId])).rowCount) throw notFound();
+      const groups = (await c.query('SELECT * FROM modifier_groups WHERE product_id = $1 ORDER BY sort_order, name', [productId])).rows;
+      const options = (await c.query(
+        'SELECT m.* FROM modifiers m JOIN modifier_groups g ON g.tenant_id = m.tenant_id AND g.id = m.group_id WHERE g.product_id = $1 ORDER BY m.sort_order, m.name',
+        [productId])).rows;
+      return groups.map(g => ({
+        id: g.id, name: g.name, minSelect: g.min_select, maxSelect: g.max_select, sortOrder: g.sort_order, active: g.active,
+        options: options.filter(o => o.group_id === g.id)
+          .map(o => ({ id: o.id, name: o.name, priceMinor: o.price_minor, sortOrder: o.sort_order, active: o.active })),
+      }));
+    });
+  }
+
+  async createModifierGroup(p: TenantAdmin, b: ModifierGroupCreateRequest, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      if (!(await c.query('SELECT 1 FROM products WHERE id = $1', [b.productId])).rowCount) throw notFound();
+      const count = Number((await c.query('SELECT count(*) FROM modifier_groups WHERE product_id = $1 AND active', [b.productId])).rows[0].count);
+      if (count >= 10) throw new AppError('VALIDATION_FAILED', 400, 'A product has at most 10 active option groups');
+      try {
+        const r = (await c.query(
+          `INSERT INTO modifier_groups(tenant_id, product_id, name, min_select, max_select, sort_order) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+          [p.tenantId, b.productId, b.name, b.minSelect, b.maxSelect, b.sortOrder])).rows[0];
+        await this.bump(c);
+        await this.audit.record(c, p.tenantId, this.actor(p), 'MODIFIER_GROUP_CREATED', 'modifier_group', r.id, cid, { name: b.name });
+        return { id: r.id as string, ...b, active: true, options: [] };
+      } catch (e) {
+        if (isUniqueViolation(e)) throw new AppError('CONFLICT', 409, 'This product already has a group with that name');
+        throw e;
+      }
+    });
+  }
+
+  async createModifier(p: TenantAdmin, b: ModifierCreateRequest, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      if (!(await c.query('SELECT 1 FROM modifier_groups WHERE id = $1', [b.groupId])).rowCount) throw notFound();
+      const count = Number((await c.query('SELECT count(*) FROM modifiers WHERE group_id = $1 AND active', [b.groupId])).rows[0].count);
+      if (count >= 30) throw new AppError('VALIDATION_FAILED', 400, 'A group has at most 30 active options');
+      try {
+        const r = (await c.query(
+          `INSERT INTO modifiers(tenant_id, group_id, name, price_minor, sort_order) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+          [p.tenantId, b.groupId, b.name, b.priceMinor, b.sortOrder])).rows[0];
+        await this.bump(c);
+        await this.audit.record(c, p.tenantId, this.actor(p), 'MODIFIER_CREATED', 'modifier', r.id, cid, { name: b.name, amountMinor: b.priceMinor });
+        return { id: r.id as string, ...b, active: true };
+      } catch (e) {
+        if (isUniqueViolation(e)) throw new AppError('CONFLICT', 409, 'This group already has an option with that name');
+        throw e;
+      }
+    });
+  }
+
+  /** Groups and options are never deleted: orders keep their names in the snapshot and the audit keeps the history. */
+  async setModifierActive(p: TenantAdmin, kind: 'group' | 'option', id: string, active: boolean, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      const table = kind === 'group' ? 'modifier_groups' : 'modifiers';
+      const r = (await c.query(`UPDATE ${table} SET active = $2 WHERE id = $1 RETURNING id`, [id, active])).rows[0];
+      if (!r) throw notFound();
+      await this.bump(c);
+      await this.audit.record(c, p.tenantId, this.actor(p), active ? 'MODIFIER_ENABLED' : 'MODIFIER_DISABLED', kind === 'group' ? 'modifier_group' : 'modifier', id, cid);
+      return { id, active };
+    });
+  }
+
   // ---------- scheduled regular-price changes (PRICE-002) ----------
   async listPriceChanges(p: TenantAdmin) {
     return this.db.tx(this.ctx(p), async c => {
@@ -408,11 +491,13 @@ export class CatalogService {
         list.push({ priceMinor: x.amount_minor, label: x.label, startsAt: iso(x.starts_at), endsAt: iso(x.ends_at) });
         promos.set(x.variant_id, list);
       }
-      const products = new Map<string, { id: string; categoryId: string; name: string; description: string; availability: AvailabilityWindow[]; featured: boolean; variants: unknown[] } & ReturnType<typeof productInfo>>();
+      const products = new Map<string, { id: string; categoryId: string; name: string; description: string; availability: AvailabilityWindow[]; featured: boolean; modifierGroups: unknown[]; variants: unknown[] } & ReturnType<typeof productInfo>>();
+      const modGroups = await activeModifierGroups(c);
       for (const r of rows) {
         let pr = products.get(r.product_id);
         if (!pr) {
-          pr = { id: r.product_id, categoryId: r.category_id, name: r.product_name, description: r.description, ...productInfo(r), availability: windows.get(r.product_id) ?? [], featured: r.featured, variants: [] };
+          pr = { id: r.product_id, categoryId: r.category_id, name: r.product_name, description: r.description, ...productInfo(r), availability: windows.get(r.product_id) ?? [], featured: r.featured,
+            modifierGroups: (modGroups.get(r.product_id) ?? []).slice(0, 10), variants: [] };
           products.set(r.product_id, pr);
         }
         pr.variants.push({

@@ -18,9 +18,12 @@ interface PricedLine {
   variantId: string; sku: string; name: string; quantity: number; unitPriceMinor: number; subtotalMinor: number; note: string | null;
   /** PRICE-002: set only when a promotion lowered the price. */
   regularUnitPriceMinor: number | null; promotionId: string | null;
+  /** KSEL-004: chosen options (snapshot) and their sum per unit, already included in unitPriceMinor. */
+  modifiers: ModifierSnapshot[]; modifiersMinor: number;
 }
+interface ModifierSnapshot { id: string; group: string; name: string; priceMinor: number }
 /** `note` is present only when the customer wrote one, so lines without notes keep the original fingerprint format. */
-interface NormalLine { variantId: string; quantity: number; note?: string }
+interface NormalLine { variantId: string; quantity: number; note?: string; modifierIds?: string[] }
 
 export const paymentView = (x: Record<string, any>) => ({
   id: x.id, orderId: x.order_id, method: x.method, status: x.status, amountMinor: x.amount_minor, provider: x.provider,
@@ -52,14 +55,18 @@ export class OrdersService {
   private normalize(req: QuoteRequest): NormalLine[] {
     const m = new Map<string, NormalLine>();
     for (const l of req.items) {
-      const k = `${l.variantId}\u0000${l.note ?? ''}`;
+      // KSEL-004: the same item with different options is a different line; option order does not matter.
+      const mods = [...(l.modifierIds ?? [])].sort();
+      if (new Set(mods).size !== mods.length) throw new AppError('VALIDATION_FAILED', 400, 'An option was chosen twice');
+      const k = `${l.variantId}\u0000${l.note ?? ''}\u0000${mods.join(',')}`;
       const prev = m.get(k);
       if (prev) prev.quantity += l.quantity;
-      else m.set(k, { variantId: l.variantId, quantity: l.quantity, ...(l.note ? { note: l.note } : {}) });
+      else m.set(k, { variantId: l.variantId, quantity: l.quantity, ...(l.note ? { note: l.note } : {}), ...(mods.length ? { modifierIds: mods } : {}) });
     }
     const lines = [...m.values()];
     for (const l of lines) if (l.quantity > MAX_LINE_QTY) throw new AppError('VALIDATION_FAILED', 400, `Quantity per item must be <= ${MAX_LINE_QTY}`);
-    return lines.sort((a, b) => a.variantId.localeCompare(b.variantId) || (a.note ?? '').localeCompare(b.note ?? ''));
+    return lines.sort((a, b) => a.variantId.localeCompare(b.variantId) || (a.note ?? '').localeCompare(b.note ?? '')
+      || (a.modifierIds ?? []).join(',').localeCompare((b.modifierIds ?? []).join(',')));
   }
 
   /** Requested quantity per variant (several lines may share one, with different notes). */
@@ -78,7 +85,7 @@ export class OrdersService {
     // PRICE-002: a scheduled regular-price change that is due is applied before pricing, in this transaction.
     await applyDuePriceChanges(c, this.audit, branchId);
     const rows = (await c.query(
-      `SELECT v.id, v.sku, v.name AS vname, pr.name AS pname, bp.amount_minor, promo.id AS promotion_id, promo.amount_minor AS promo_minor
+      `SELECT v.id, v.sku, v.name AS vname, pr.id AS product_id, pr.name AS pname, bp.amount_minor, promo.id AS promotion_id, promo.amount_minor AS promo_minor
        FROM variants v
        JOIN products pr ON pr.tenant_id = v.tenant_id AND pr.id = v.product_id AND pr.active
        JOIN categories cat ON cat.tenant_id = pr.tenant_id AND cat.id = pr.category_id AND cat.active
@@ -99,22 +106,70 @@ export class OrdersService {
                   AND EXTRACT(HOUR FROM l.lt) * 60 + EXTRACT(MINUTE FROM l.lt) < w.end_minute))`,
       [branchId, lines.map(l => l.variantId), mode])).rows;
     const byId = new Map(rows.map(r => [r.id as string, r]));
+    const groups = await this.modifierGroups(c, [...new Set(rows.map(r => r.product_id as string))]);
     let total = 0;
     const priced: PricedLine[] = lines.map(l => {
       const r = byId.get(l.variantId);
       if (!r) throw new AppError('PRODUCT_UNAVAILABLE', 409);
-      const unit: number = r.promotion_id ? r.promo_minor : r.amount_minor;
+      const { modifiers, modifiersMinor } = this.chooseModifiers(groups.get(r.product_id) ?? [], l.modifierIds ?? []);
+      const unit: number = (r.promotion_id ? r.promo_minor : r.amount_minor) + modifiersMinor;
       const subtotal = unit * l.quantity;
       total += subtotal;
       return {
         variantId: l.variantId, sku: r.sku, name: r.vname === r.pname ? r.pname : `${r.pname} (${r.vname})`, quantity: l.quantity,
         unitPriceMinor: unit, subtotalMinor: subtotal, note: l.note ?? null,
-        regularUnitPriceMinor: r.promotion_id ? r.amount_minor : null, promotionId: r.promotion_id ?? null,
+        regularUnitPriceMinor: r.promotion_id ? r.amount_minor + modifiersMinor : null, promotionId: r.promotion_id ?? null,
+        modifiers, modifiersMinor,
       };
     });
     if (!Number.isSafeInteger(total) || total <= 0 || total > MAX_TOTAL_MINOR) throw new AppError('VALIDATION_FAILED', 400, 'Invalid total');
     const version = Number((await c.query('SELECT version FROM catalog_versions WHERE branch_id = $1', [branchId])).rows[0]?.version ?? 0);
     return { items: priced, totalMinor: total, currency: 'BRL' as const, catalogVersion: version };
+  }
+
+  /** KSEL-004: active groups (with active options) of the given products, by sort order. */
+  private async modifierGroups(c: Client, productIds: string[]) {
+    const out = new Map<string, { id: string; name: string; min: number; max: number; options: Map<string, { name: string; price: number }> }[]>();
+    if (!productIds.length) return out;
+    const rows = (await c.query(
+      `SELECT g.id, g.product_id, g.name, g.min_select, g.max_select, m.id AS mid, m.name AS mname, m.price_minor
+       FROM modifier_groups g
+       LEFT JOIN modifiers m ON m.tenant_id = g.tenant_id AND m.group_id = g.id AND m.active
+       WHERE g.active AND g.product_id = ANY($1::uuid[])
+       ORDER BY g.sort_order, g.name, m.sort_order, m.name`, [productIds])).rows;
+    for (const r of rows) {
+      const list = out.get(r.product_id) ?? [];
+      let g = list.find(x => x.id === r.id);
+      if (!g) { g = { id: r.id, name: r.name, min: r.min_select, max: r.max_select, options: new Map() }; list.push(g); }
+      if (r.mid) g.options.set(r.mid, { name: r.mname, price: r.price_minor });
+      out.set(r.product_id, list);
+    }
+    return out;
+  }
+
+  /**
+   * KSEL-004: every chosen option must belong to an active group of this product and be active (else the terminal's
+   * catalog is stale: PRODUCT_UNAVAILABLE, so it refreshes); each group's min/max must hold, including required
+   * groups the client left out. Prices come from the database, never from the request.
+   */
+  private chooseModifiers(groups: { id: string; name: string; min: number; max: number; options: Map<string, { name: string; price: number }> }[], ids: string[]) {
+    const modifiers: ModifierSnapshot[] = [];
+    let modifiersMinor = 0;
+    const seen = new Set<string>();
+    for (const g of groups) {
+      const picked = ids.filter(id => g.options.has(id));
+      if (picked.length < g.min || picked.length > g.max) {
+        throw new AppError('VALIDATION_FAILED', 400, `Choose between ${g.min} and ${g.max} options in "${g.name}"`);
+      }
+      for (const id of picked) {
+        const o = g.options.get(id)!;
+        seen.add(id);
+        modifiers.push({ id, group: g.name, name: o.name, priceMinor: o.price });
+        modifiersMinor += o.price;
+      }
+    }
+    if (ids.some(id => !seen.has(id))) throw new AppError('PRODUCT_UNAVAILABLE', 409, 'A chosen option is no longer available');
+    return { modifiers, modifiersMinor };
   }
 
   async quote(p: DevicePrincipal, req: QuoteRequest, operatorToken: unknown) {
@@ -185,9 +240,10 @@ export class OrdersService {
           let lineNo = 0;
           for (const l of q.items) {
             await c.query(
-              `INSERT INTO order_items(tenant_id, order_id, line_no, variant_id, sku, name, quantity, unit_price_minor, subtotal_minor, note, regular_unit_price_minor, promotion_id)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-              [p.tenantId, o.id, ++lineNo, l.variantId, l.sku, l.name, l.quantity, l.unitPriceMinor, l.subtotalMinor, l.note, l.regularUnitPriceMinor, l.promotionId]);
+              `INSERT INTO order_items(tenant_id, order_id, line_no, variant_id, sku, name, quantity, unit_price_minor, subtotal_minor, note, regular_unit_price_minor, promotion_id, modifiers, modifiers_minor)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+              [p.tenantId, o.id, ++lineNo, l.variantId, l.sku, l.name, l.quantity, l.unitPriceMinor, l.subtotalMinor, l.note, l.regularUnitPriceMinor, l.promotionId,
+                JSON.stringify(l.modifiers), l.modifiersMinor]);
             await c.query(
               `INSERT INTO stock_movements(tenant_id, branch_id, variant_id, kind, quantity, order_id, actor_type, actor_id)
                VALUES ($1,$2,$3,'RESERVE',$4,$5,'DEVICE',$6)`, [p.tenantId, p.branchId, l.variantId, l.quantity, o.id, p.deviceId]);
@@ -229,7 +285,7 @@ export class OrdersService {
       id: o.id, branchId: o.branch_id, deviceId: o.device_id, channel: o.channel, status: o.status,
       serviceNumber: o.service_number, businessDate: o.business_date, subtotalMinor: o.subtotal_minor, discountMinor: o.discount_minor,
       couponCode: o.coupon_code, totalMinor: o.total_minor, currency: 'BRL',
-      items: items.map(i => ({ variantId: i.variant_id, sku: i.sku, name: i.name, quantity: i.quantity, unitPriceMinor: i.unit_price_minor, subtotalMinor: i.subtotal_minor, note: i.note, regularUnitPriceMinor: i.regular_unit_price_minor })),
+      items: items.map(i => ({ variantId: i.variant_id, sku: i.sku, name: i.name, quantity: i.quantity, unitPriceMinor: i.unit_price_minor, subtotalMinor: i.subtotal_minor, note: i.note, regularUnitPriceMinor: i.regular_unit_price_minor, modifiers: i.modifiers ?? [] })),
       fulfillment: o.fulfillment, note: o.note,
       payments: payments.map(paymentView), acknowledged: !!o.acknowledged_at,
       createdAt: (o.created_at as Date).toISOString(), updatedAt: (o.updated_at as Date).toISOString(),
