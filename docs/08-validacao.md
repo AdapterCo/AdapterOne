@@ -228,3 +228,34 @@ R$ 22,90)". "Encerrar" deixou a promoção como Cancelada; no celular o filtro s
 **Não validado:** caixa (PDV) e app Windows; aparelho com relógio errado (o servidor cobra o valor certo, mas a
 exibição antes do pagamento pode divergir); lojas fora do horário de Brasília no formulário do painel. Agendamento de
 mudança permanente de preço continua pendente. PRICE-002 e KUI-007 continuam `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Mudanças de preço agendadas — PRICE-002 (2026-12-21)
+
+**Implementado:** migration `0011_price_changes.sql` (tabela `price_changes` com RLS, FK composta, índice único
+parcial por item, loja e instante, e CHECK de estado). API `/v1/admin/price-changes` (listar, agendar, cancelar),
+auditada. `applyDuePriceChanges` aplica as mudanças vencidas na mesma transação antes de cotar ou criar pedido, gerar
+o catálogo do terminal, listar produtos e mudanças, trocar preço ou criar promoção; grava o preço anterior, sobe a
+versão do catálogo e audita como "Sistema". O terminal mostra um aviso na tela de pagamento quando o subtotal do
+servidor difere do carrinho e atualiza o catálogo. Página "Preços agendados" no One Manager. A auditoria passou a
+guardar também `previousMinor`, `regularMinor`, `effectiveAt`, `startsAt` e `endsAt` (antes, as datas das
+promoções eram descartadas pela lista de campos permitidos). Decisões na ADR 0013.
+
+**Testes automáticos:** fundação 11/11, contracts 6/6, payment-adapters 5/5, peripheral-adapters 4/4, simulador 3/3,
+API 66/66 (3 novos em `price-changes.test.ts`: data passada, mais de 366 dias, valor fracionário, zero, campo extra e
+loja de outra empresa recusados; mesmo item e instante recusado; três agendamentos simultâneos no mesmo instante →
+exatamente um aceito; mudança pendente não altera o preço; isolamento entre empresas na listagem e no cancelamento;
+cancelar é idempotente e libera o instante; duas mudanças vencidas aplicadas em ordem por três cotações simultâneas,
+cada uma exatamente uma vez, com preço anterior correto e autor "Sistema"; aplicada não pode ser cancelada; versão do
+catálogo sobe; pedido feito antes mantém o preço; o próprio catálogo do terminal aplica a mudança vencida; troca manual
+posterior vence). Terminal: `flutter analyze` sem problemas, `flutter test` 16/16. Typecheck e `next build` sem erros.
+
+**E2E (One Manager + moto g 20, simulação, 21/12):** o painel recusou um horário no passado com mensagem em português.
+Agendei o Classic Burger de R$ 22,90 para R$ 24,90 às 21:15; a lista mostrou "Agendada" e, depois do horário,
+"Aplicada" com o preço anterior, e o celular passou a mostrar R$ 24,90. Agendei a volta para R$ 22,90 às 21:21 e pus o
+item no carrinho às 21:18 (R$ 24,90 no celular). Finalizando às 21:21, o servidor cobrou R$ 22,90 e a tela de
+pagamento mostrou "Os preços foram atualizados: o carrinho mostrava R$ 24,90"; Pix simulado aprovado (pedido nº 2). Na
+auditoria, `PRICE_CHANGE_APPLIED` (Sistema) aparece logo antes do `ORDER_CREATED`, na mesma transação. O preço do
+Classic Burger ficou de volta em R$ 22,90.
+
+**Não validado:** caixa (PDV) e app Windows; aprovação de mudança de preço e histórico por item (PRICE-004). PRICE-002
+continua `PENDENTE_VALIDACAO_COMERCIAL`.

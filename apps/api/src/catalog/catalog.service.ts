@@ -8,6 +8,8 @@ import type { DevicePrincipal, TenantAdmin } from '../auth/principal.js';
 import { AppError, notFound } from '../common/errors.js';
 import { Db, isCheckViolation, isUniqueViolation, type Client } from '../db/db.js';
 import { CatalogSigner } from './catalog-signer.js';
+import type { PriceChangeCreateRequest } from '@adapter/contracts';
+import { applyDuePriceChanges } from './price-changes.js';
 
 /** KSEL-007: API field ↔ products column. Order matters only for SQL parameter lists. */
 const NUTRIENTS = [
@@ -72,6 +74,13 @@ const promotionView = (r: Record<string, any>) => {
   };
 };
 
+const priceChangeView = (r: Record<string, any>) => ({
+  id: r.id, branchId: r.branch_id, variantId: r.variant_id, amountMinor: r.amount_minor, effectiveAt: iso(r.effective_at),
+  status: r.cancelled_at ? 'CANCELLED' : r.applied_at ? 'APPLIED' : 'PENDING',
+  previousMinor: r.previous_minor ?? null, currentPriceMinor: r.current_minor ?? null,
+  appliedAt: r.applied_at ? iso(r.applied_at) : null, cancelledAt: r.cancelled_at ? iso(r.cancelled_at) : null, createdAt: iso(r.created_at),
+});
+
 @Injectable()
 export class CatalogService {
   constructor(private readonly db: Db, private readonly audit: AuditService, private readonly signer: CatalogSigner) {}
@@ -131,6 +140,7 @@ export class CatalogService {
 
   async listProducts(p: TenantAdmin) {
     return this.db.tx(this.ctx(p), async c => {
+      await applyDuePriceChanges(c, this.audit);
       const products = (await c.query('SELECT * FROM products ORDER BY name LIMIT 2000')).rows;
       const variants = (await c.query('SELECT * FROM variants ORDER BY sku')).rows;
       const prices = (await c.query('SELECT branch_id, variant_id, amount_minor FROM branch_prices')).rows;
@@ -242,6 +252,7 @@ export class CatalogService {
    */
   async createPromotion(p: TenantAdmin, b: PromotionCreateRequest, cid: string) {
     return this.db.tx(this.ctx(p), async c => {
+      await applyDuePriceChanges(c, this.audit, b.branchId);
       const base = (await c.query(
         'SELECT amount_minor FROM branch_prices WHERE branch_id = $1 AND variant_id = $2 FOR UPDATE', [b.branchId, b.variantId])).rows[0];
       if (!base) throw new AppError('VALIDATION_FAILED', 400, 'The variant has no price at this branch');
@@ -278,9 +289,67 @@ export class CatalogService {
     });
   }
 
+  // ---------- scheduled regular-price changes (PRICE-002) ----------
+  async listPriceChanges(p: TenantAdmin) {
+    return this.db.tx(this.ctx(p), async c => {
+      await applyDuePriceChanges(c, this.audit);
+      return (await c.query(
+        `SELECT pc.*, bp.amount_minor AS current_minor FROM price_changes pc
+         LEFT JOIN branch_prices bp ON bp.tenant_id = pc.tenant_id AND bp.branch_id = pc.branch_id AND bp.variant_id = pc.variant_id
+         WHERE (pc.applied_at IS NULL AND pc.cancelled_at IS NULL) OR COALESCE(pc.applied_at, pc.cancelled_at) > now() - interval '30 days'
+         ORDER BY pc.effective_at DESC LIMIT 500`)).rows.map(priceChangeView);
+    });
+  }
+
+  /**
+   * Schedules a new regular price for one variant at one branch. The item must already have a price there; the moment
+   * must be in the future (database clock) and at most 366 days ahead. One live change per item, branch and instant.
+   */
+  async createPriceChange(p: TenantAdmin, b: PriceChangeCreateRequest, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      await applyDuePriceChanges(c, this.audit, b.branchId);
+      const cur = (await c.query(
+        'SELECT amount_minor FROM branch_prices WHERE branch_id = $1 AND variant_id = $2 FOR UPDATE', [b.branchId, b.variantId])).rows[0];
+      if (!cur) throw new AppError('VALIDATION_FAILED', 400, 'The variant has no price at this branch');
+      const when = (await c.query(
+        `SELECT $1::timestamptz <= now() AS past, $1::timestamptz > now() + interval '366 days' AS far`, [b.effectiveAt])).rows[0];
+      if (when.past) throw new AppError('VALIDATION_FAILED', 400, 'The change must be scheduled in the future');
+      if (when.far) throw new AppError('VALIDATION_FAILED', 400, 'A change can be scheduled at most 366 days ahead');
+      try {
+        const r = (await c.query(
+          `INSERT INTO price_changes(tenant_id, branch_id, variant_id, amount_minor, effective_at, created_by_user_id)
+           VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+          [p.tenantId, b.branchId, b.variantId, b.amountMinor, b.effectiveAt, p.userId])).rows[0];
+        await this.audit.record(c, p.tenantId, this.actor(p), 'PRICE_CHANGE_SCHEDULED', 'price_change', r.id, cid, {
+          branchId: b.branchId, variantId: b.variantId, amountMinor: b.amountMinor, regularMinor: cur.amount_minor, effectiveAt: b.effectiveAt,
+        });
+        return priceChangeView({ ...r, current_minor: cur.amount_minor });
+      } catch (e) {
+        if (isUniqueViolation(e)) throw new AppError('CONFLICT', 409, 'Another change for this item is already scheduled at that time');
+        throw e;
+      }
+    });
+  }
+
+  /** Cancels a pending change. Idempotent for a cancelled one; a change that is already due is applied, not cancelled. */
+  async cancelPriceChange(p: TenantAdmin, id: string, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      await applyDuePriceChanges(c, this.audit);
+      const cur = (await c.query('SELECT * FROM price_changes WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      if (!cur) throw notFound();
+      if (cur.cancelled_at) return priceChangeView(cur);
+      if (cur.applied_at) throw new AppError('CONFLICT', 409, 'The change has already been applied');
+      const r = (await c.query('UPDATE price_changes SET cancelled_at = now() WHERE id = $1 RETURNING *', [id])).rows[0];
+      await this.audit.record(c, p.tenantId, this.actor(p), 'PRICE_CHANGE_CANCELLED', 'price_change', id, cid,
+        { branchId: cur.branch_id, variantId: cur.variant_id, amountMinor: cur.amount_minor });
+      return priceChangeView(r);
+    });
+  }
+
   /** Price changes never affect existing orders: items keep their own snapshot. */
   async setPrice(p: TenantAdmin, b: PriceSetRequest, cid: string) {
     return this.db.tx(this.ctx(p), async c => {
+      await applyDuePriceChanges(c, this.audit, b.branchId);
       await this.ensurePosition(c, p.tenantId, b.branchId, b.variantId);
       await c.query(
         `INSERT INTO branch_prices(tenant_id, branch_id, variant_id, amount_minor, updated_by) VALUES ($1,$2,$3,$4,$5)
@@ -314,6 +383,7 @@ export class CatalogService {
   // ---------- device snapshot ----------
   async snapshot(p: DevicePrincipal) {
     const payload = await this.db.tx({ tenantId: p.tenantId }, async c => {
+      await applyDuePriceChanges(c, this.audit, p.branchId);
       const version = (await c.query('SELECT version FROM catalog_versions WHERE branch_id = $1', [p.branchId])).rows[0]?.version ?? 0;
       const categories = (await c.query('SELECT id, name, sort_order FROM categories WHERE active ORDER BY sort_order, name')).rows;
       const rows = (await c.query(

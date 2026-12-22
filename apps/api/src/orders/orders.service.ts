@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { QuoteRequest } from '@adapter/contracts';
 import { AuditService, type Actor } from '../audit/audit.service.js';
+import { applyDuePriceChanges } from '../catalog/price-changes.js';
 import type { DevicePrincipal, TenantAdmin } from '../auth/principal.js';
 import { sha256 } from '../common/crypto.js';
 import { AppError, notFound } from '../common/errors.js';
@@ -74,6 +75,8 @@ export class OrdersService {
    * when it has time windows, the branch's local time (now, in the branch timezone) must fall inside one of them.
    */
   private async price(c: Client, branchId: string, mode: 'KIOSK' | 'PDV', lines: NormalLine[]) {
+    // PRICE-002: a scheduled regular-price change that is due is applied before pricing, in this transaction.
+    await applyDuePriceChanges(c, this.audit, branchId);
     const rows = (await c.query(
       `SELECT v.id, v.sku, v.name AS vname, pr.name AS pname, bp.amount_minor, promo.id AS promotion_id, promo.amount_minor AS promo_minor
        FROM variants v

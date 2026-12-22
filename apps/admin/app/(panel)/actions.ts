@@ -223,6 +223,42 @@ export async function cancelPromotion(_: ActionResult | null, d: FormData) {
   });
 }
 
+const PRICE_CHANGE_REASONS: [RegExp, string][] = [
+  [/no price at this branch/, 'O item não tem preço nesta loja. Defina o preço no Catálogo antes.'],
+  [/in the future/, 'A data e hora precisam ser futuras. Para trocar agora, use o preço no Catálogo.'],
+  [/366 days/, 'Dá para agendar no máximo 366 dias à frente.'],
+  [/already scheduled at that time/, 'Já existe uma mudança deste item nesta loja nesse mesmo horário.'],
+];
+
+export async function createPriceChange(_: ActionResult | null, d: FormData) {
+  return run('/price-changes', async () => {
+    const amountMinor = parseMoney(s(d, 'price'));
+    if (amountMinor === null || amountMinor <= 0) return { ok: false, message: 'Preço inválido. Use o formato 24,90.' };
+    const effectiveAt = brasilia(s(d, 'effectiveAt'));
+    if (!effectiveAt) return { ok: false, message: 'Informe a data e a hora.' };
+    try {
+      await api('POST', '/v1/admin/price-changes', { branchId: s(d, 'branchId'), variantId: s(d, 'variantId'), amountMinor, effectiveAt });
+    } catch (e) {
+      const reason = e instanceof ApiError ? PRICE_CHANGE_REASONS.find(([re]) => re.test(e.message))?.[1] : undefined;
+      if (reason) return { ok: false, message: reason };
+      throw e;
+    }
+    return 'Mudança agendada. A API aplica no horário marcado; pedidos já feitos mantêm o preço.';
+  });
+}
+
+export async function cancelPriceChange(_: ActionResult | null, d: FormData) {
+  return run('/price-changes', async () => {
+    try {
+      await api('POST', `/v1/admin/price-changes/${encodeURIComponent(s(d, 'id'))}/cancel`);
+    } catch (e) {
+      if (e instanceof ApiError && /already been applied/.test(e.message)) return { ok: false, message: 'Essa mudança já foi aplicada. Para voltar ao preço anterior, troque no Catálogo.' };
+      throw e;
+    }
+    return 'Mudança cancelada. O preço atual continua valendo.';
+  });
+}
+
 export async function setCouponActive(_: ActionResult | null, d: FormData) {
   return run('/coupons', async () => {
     const on = s(d, 'active') === 'true';

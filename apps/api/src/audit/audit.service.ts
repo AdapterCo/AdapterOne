@@ -4,7 +4,8 @@ import type { Client } from '../db/db.js';
 export interface Actor { type: 'USER' | 'DEVICE' | 'OPERATOR' | 'SYSTEM'; id: string | null }
 
 /** Allowlisted detail keys only; values are coerced to short primitives. No payloads, no secrets. */
-const DETAIL_KEYS = new Set(['role', 'mode', 'status', 'from', 'to', 'method', 'amountMinor', 'reason', 'branchId', 'variantId', 'delta', 'resultCode', 'serviceNumber', 'name', 'version']);
+const DETAIL_KEYS = new Set(['role', 'mode', 'status', 'from', 'to', 'method', 'amountMinor', 'reason', 'branchId', 'variantId', 'delta', 'resultCode', 'serviceNumber', 'name', 'version',
+  'previousMinor', 'regularMinor', 'effectiveAt', 'startsAt', 'endsAt']);
 
 @Injectable()
 export class AuditService {

@@ -39,6 +39,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   _Step _step = _Step.creating;
   Map<String, dynamic>? _order;
   String? _message;
+  /// Set when the server priced the order differently from the cart estimate (a price change or promotion end
+  /// that this terminal's catalog had not seen yet). The server total is the one charged.
+  String? _priceNotice;
   bool _needsHelp = false;
   Timer? _poll;
   Timer? _close;
@@ -75,7 +78,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     });
     try {
       final o = await _api.post('/v1/orders', widget.cart.toRequest(), _orderKey) as Map<String, dynamic>;
+      final repriced = o['subtotalMinor'] is int && o['subtotalMinor'] != widget.cart.estimatedTotalMinor;
+      if (repriced) unawaited(widget.state.refreshCatalog().catchError((_) {}));
       _set(() {
+        _priceNotice = repriced
+            ? 'Os preços foram atualizados: o carrinho mostrava ${formatBrl(widget.cart.estimatedTotalMinor)}. Confira o total antes de pagar.'
+            : null;
         _order = o;
         _step = _Step.choose;
       });
@@ -311,6 +319,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           Text('Total ${formatBrl(total ?? 0)}', style: t.displaySmall),
           const SizedBox(height: 4),
           const Text('Valor calculado pelo servidor.', style: TextStyle(color: Brand.ink600)),
+          if (_priceNotice != null)
+            Container(
+              margin: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: Brand.cautionBg, borderRadius: BorderRadius.circular(12)),
+              child: Text(_priceNotice!, style: t.bodyLarge?.copyWith(color: Brand.cautionInk)),
+            ),
           if (_order!['fulfillment'] != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),

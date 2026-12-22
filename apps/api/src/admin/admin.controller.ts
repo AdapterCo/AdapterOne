@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import {
   BranchCreateRequest, CategoryUpsert, CouponCreateRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
-  PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
+  PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import type { FastifyRequest } from 'fastify';
 import { AuditService } from '../audit/audit.service.js';
@@ -139,6 +139,20 @@ export class AdminController {
   @Post('promotions/:id/cancel') @HttpCode(200) @Roles('OWNER', 'MANAGER')
   cancelPromotion(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
     return this.catalog.cancelPromotion(p, uuidParam(id), String(r.id));
+  }
+
+  // ---------- scheduled price changes (PRICE-002) ----------
+  @Get('price-changes') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  listPriceChanges(@Principal() p: TenantAdmin) { return this.catalog.listPriceChanges(p); }
+
+  @Post('price-changes') @Roles('OWNER', 'MANAGER')
+  createPriceChange(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.catalog.createPriceChange(p, parse(PriceChangeCreateRequest, b), String(r.id));
+  }
+
+  @Post('price-changes/:id/cancel') @HttpCode(200) @Roles('OWNER', 'MANAGER')
+  cancelPriceChange(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
+    return this.catalog.cancelPriceChange(p, uuidParam(id), String(r.id));
   }
 
   @Put('prices') @Roles('OWNER', 'MANAGER')

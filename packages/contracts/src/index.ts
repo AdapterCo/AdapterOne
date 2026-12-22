@@ -308,6 +308,13 @@ export const PromotionCreateRequest = z.strictObject({
   if (end <= start) ctx.addIssue({ code: 'custom', path: ['endsAt'], message: 'endsAt must be after startsAt' });
   else if (end - start > 366 * 86_400_000) ctx.addIssue({ code: 'custom', path: ['endsAt'], message: 'A promotion lasts at most 366 days' });
 });
+/** PRICE-002: scheduled change of the regular branch price, applied by the server once effectiveAt is reached. */
+export const PriceChangeCreateRequest = z.strictObject({
+  branchId: Uuid,
+  variantId: Uuid,
+  amountMinor: PositiveMoneyMinor,
+  effectiveAt: IsoDateTime,
+});
 /** Catalog view of a promotion that has not ended. The server charges LEAST(regular, promotion) while it is active. */
 export const CatalogPromotion = z.object({ priceMinor: PositiveMoneyMinor, label: z.string(), startsAt: IsoDateTime, endsAt: IsoDateTime });
 export const CatalogVariant = z.object({
@@ -425,6 +432,7 @@ export type Nutrition = z.infer<typeof Nutrition>;
 export type AvailabilityWindow = z.infer<typeof AvailabilityWindow>;
 export type PriceSetRequest = z.infer<typeof PriceSetRequest>;
 export type PromotionCreateRequest = z.infer<typeof PromotionCreateRequest>;
+export type PriceChangeCreateRequest = z.infer<typeof PriceChangeCreateRequest>;
 export type StockAdjustRequest = z.infer<typeof StockAdjustRequest>;
 export type CatalogPayload = z.infer<typeof CatalogPayload>;
 export type SignedCatalog = z.infer<typeof SignedCatalog>;
