@@ -24,6 +24,15 @@ class SaleScreen extends StatefulWidget {
 
 class _SaleScreenState extends State<SaleScreen> {
   final cart = Cart();
+
+  /// The cart sheet is a separate route: this screen's setState does not reach it, so it listens to this instead.
+  final _cartChanged = ValueNotifier<int>(0);
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _cartChanged.value++;
+  }
   final _barcode = TextEditingController();
   final _barcodeFocus = FocusNode();
   final _search = TextEditingController();
@@ -50,6 +59,7 @@ class _SaleScreenState extends State<SaleScreen> {
 
   @override
   void dispose() {
+    _cartChanged.dispose();
     _idle?.cancel();
     _barcode.dispose();
     _barcodeFocus.dispose();
@@ -390,6 +400,8 @@ class _SaleScreenState extends State<SaleScreen> {
         final soldOut = v.available <= 0 || closed;
         // PRICE-002: shown on the device clock; the server charges what is active when the order is placed.
         final promo = v.promotionAt(now);
+        // PRICE-003: one line for hours and quantity discount together, so the card keeps its height.
+        final extra = [?hours, ?p.quantityDiscountLabel].join(' · ');
         final price = promo?.priceMinor ?? v.priceMinor;
         final name = p.variants.length > 1 ? '${p.name} · ${v.name}' : p.name;
         return Semantics(
@@ -429,10 +441,10 @@ class _SaleScreenState extends State<SaleScreen> {
                 ]),
                 const SizedBox(height: 10),
                 Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
-                Text(p.description, maxLines: hours == null ? 2 : 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Brand.ink600, fontSize: 13)),
-                if (hours != null)
-                  Text(hours, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: closed ? Brand.cautionInk : Brand.ink600, fontSize: 13, fontWeight: FontWeight.w600)),
+                Text(p.description, maxLines: extra.isEmpty ? 2 : 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Brand.ink600, fontSize: 13)),
+                if (extra.isNotEmpty)
+                  Text(extra, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: closed ? Brand.cautionInk : hours == null ? Brand.forest700 : Brand.ink600, fontSize: 13, fontWeight: FontWeight.w600)),
                 const Spacer(),
                 Row(children: [
                   if (promo == null)
@@ -481,6 +493,9 @@ class _SaleScreenState extends State<SaleScreen> {
                     if (l.note != null)
                       Text(l.note!, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontStyle: FontStyle.italic, color: Brand.ink600)),
                     Text(formatBrl(l.subtotalMinor), style: const TextStyle(color: Brand.ink600)),
+                    if (cart.quantityTierOf(l) case final t?)
+                      Text('Leve mais, pague menos: -${formatBrl(cart.quantityDiscountMinorOf(l))} (${formatPercentBp(t.percentBp)})',
+                          style: const TextStyle(color: Brand.forest700, fontWeight: FontWeight.w600)),
                   ]),
                 ),
                 IconButton(
@@ -534,7 +549,10 @@ class _SaleScreenState extends State<SaleScreen> {
                 : () => showModalBottomSheet<void>(
                       context: context,
                       backgroundColor: Brand.cream50,
-                      builder: (_) => StatefulBuilder(builder: (ctx, set) => Padding(padding: const EdgeInsets.all(16), child: _cartLines())),
+                      builder: (_) => ValueListenableBuilder<int>(
+                        valueListenable: _cartChanged,
+                        builder: (_, _, _) => Padding(padding: const EdgeInsets.all(16), child: _cartLines()),
+                      ),
                     ).then((_) => setState(() {})),
             icon: const Icon(Icons.shopping_bag_outlined),
             label: Text('${cart.count} ${cart.count == 1 ? 'item' : 'itens'} · ${formatBrl(_cartTotal)}'),

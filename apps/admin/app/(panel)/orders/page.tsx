@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { api } from '@/lib/api';
-import { Badge, money, ORDER_STATUS, PAYMENT_STATUS, when } from '@/lib/format';
+import { Badge, money, ORDER_STATUS, PAYMENT_STATUS, percent, when } from '@/lib/format';
 
 const FILTERS = ['', 'AWAITING_PAYMENT', 'PAYMENT_PENDING', 'PAYMENT_UNKNOWN', 'PAID', 'CANCELLED'];
 
@@ -42,6 +42,11 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                       {i.modifiers?.length > 0 && (
                         <div className="muted" style={{ fontSize: 12, marginLeft: 18 }}>
                           {i.modifiers.map((m: any) => (m.priceMinor > 0 ? `+ ${m.name} (${money(m.priceMinor)})` : m.name)).join(' · ')}
+                        </div>
+                      )}
+                      {i.quantityDiscountMinor > 0 && (
+                        <div style={{ fontSize: 12, marginLeft: 18, color: 'var(--forest-700)' }}>
+                          desconto por quantidade −{money(i.quantityDiscountMinor)} ({percent(i.quantityDiscountPercentBp)})
                         </div>
                       )}
                       {i.note && <div className="muted" style={{ fontSize: 12, fontStyle: 'italic', marginLeft: 18 }}>“{i.note}”</div>}

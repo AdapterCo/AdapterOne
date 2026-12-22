@@ -145,6 +145,32 @@ export async function setModifierActive(_: ActionResult | null, d: FormData) {
   });
 }
 
+// ---------- PRICE-003: desconto por quantidade ----------
+export async function createQuantityDiscount(_: ActionResult | null, d: FormData) {
+  return run(productPath(d), async () => {
+    const minQuantity = Number(s(d, 'minQuantity'));
+    const percentBp = parsePercentBp(s(d, 'percent'));
+    if (!Number.isInteger(minQuantity) || minQuantity < 2 || minQuantity > 99) return { ok: false, message: 'Quantidade inválida: de 2 a 99 unidades.' };
+    if (percentBp === null || percentBp > 9000) return { ok: false, message: 'Desconto inválido: use um percentual como 10 ou 12,5 (até 90%).' };
+    try {
+      await api('POST', '/v1/admin/quantity-discounts', { productId: s(d, 'productId'), minQuantity, percentBp });
+    } catch (e) {
+      if (e instanceof ApiError && /already has a tier/.test(e.message)) return { ok: false, message: 'Já existe uma faixa para essa quantidade. Desative-a antes de criar outra.' };
+      if (e instanceof ApiError && /progressive/.test(e.message)) return { ok: false, message: 'As faixas precisam ser progressivas: quantidade maior, desconto maior.' };
+      if (e instanceof ApiError && /at most 5/.test(e.message)) return { ok: false, message: 'Um produto tem no máximo 5 faixas ativas.' };
+      throw e;
+    }
+    return 'Faixa criada. Os terminais recebem no próximo catálogo.';
+  });
+}
+
+export async function disableQuantityDiscount(_: ActionResult | null, d: FormData) {
+  return run(productPath(d), async () => {
+    await api('POST', `/v1/admin/quantity-discounts/${encodeURIComponent(s(d, 'id'))}/disable`);
+    return 'Faixa desativada. Pedidos já feitos mantêm o desconto que tiveram.';
+  });
+}
+
 export async function toggleFeatured(_: ActionResult | null, d: FormData) {
   return run('/catalog', async () => {
     const featured = s(d, 'featured') === 'true';

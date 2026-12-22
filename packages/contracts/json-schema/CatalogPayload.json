@@ -368,6 +368,29 @@
               ]
             }
           },
+          "quantityDiscounts": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "minQuantity": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "percentBp": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "minQuantity",
+                "percentBp"
+              ]
+            }
+          },
           "variants": {
             "type": "array",
             "items": {
@@ -457,6 +480,7 @@
           "availability",
           "featured",
           "modifierGroups",
+          "quantityDiscounts",
           "variants"
         ]
       }

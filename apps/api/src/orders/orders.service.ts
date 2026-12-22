@@ -20,6 +20,8 @@ interface PricedLine {
   regularUnitPriceMinor: number | null; promotionId: string | null;
   /** KSEL-004: chosen options (snapshot) and their sum per unit, already included in unitPriceMinor. */
   modifiers: ModifierSnapshot[]; modifiersMinor: number;
+  /** PRICE-003: discount on this line (out of subtotalMinor) and the tier percent; 0/null when none. */
+  quantityDiscountMinor: number; quantityDiscountPercentBp: number | null;
 }
 interface ModifierSnapshot { id: string; group: string; name: string; priceMinor: number }
 /** `note` is present only when the customer wrote one, so lines without notes keep the original fingerprint format. */
@@ -108,6 +110,7 @@ export class OrdersService {
     const byId = new Map(rows.map(r => [r.id as string, r]));
     const groups = await this.modifierGroups(c, [...new Set(rows.map(r => r.product_id as string))]);
     let total = 0;
+    const productOf = new Map<string, string>();
     const priced: PricedLine[] = lines.map(l => {
       const r = byId.get(l.variantId);
       if (!r) throw new AppError('PRODUCT_UNAVAILABLE', 409);
@@ -115,16 +118,44 @@ export class OrdersService {
       const unit: number = (r.promotion_id ? r.promo_minor : r.amount_minor) + modifiersMinor;
       const subtotal = unit * l.quantity;
       total += subtotal;
+      productOf.set(l.variantId, r.product_id);
       return {
         variantId: l.variantId, sku: r.sku, name: r.vname === r.pname ? r.pname : `${r.pname} (${r.vname})`, quantity: l.quantity,
         unitPriceMinor: unit, subtotalMinor: subtotal, note: l.note ?? null,
         regularUnitPriceMinor: r.promotion_id ? r.amount_minor + modifiersMinor : null, promotionId: r.promotion_id ?? null,
-        modifiers, modifiersMinor,
+        modifiers, modifiersMinor, quantityDiscountMinor: 0, quantityDiscountPercentBp: null,
       };
     });
+    total -= await this.applyQuantityDiscounts(c, priced, productOf);
     if (!Number.isSafeInteger(total) || total <= 0 || total > MAX_TOTAL_MINOR) throw new AppError('VALIDATION_FAILED', 400, 'Invalid total');
     const version = Number((await c.query('SELECT version FROM catalog_versions WHERE branch_id = $1', [branchId])).rows[0]?.version ?? 0);
     return { items: priced, totalMinor: total, currency: 'BRL' as const, catalogVersion: version };
+  }
+
+  /**
+   * PRICE-003: per product, the highest active tier reached by the sum of the product's units in the order (all
+   * variants, notes and options). The percent applies to the base unit price (without options) of lines that are not
+   * under a promotion (a promotion takes precedence; they do not stack), rounded down per line. Returns the total off.
+   */
+  private async applyQuantityDiscounts(c: Client, priced: PricedLine[], productOf: Map<string, string>) {
+    const units = new Map<string, number>();
+    for (const l of priced) units.set(productOf.get(l.variantId)!, (units.get(productOf.get(l.variantId)!) ?? 0) + l.quantity);
+    const tiers = (await c.query(
+      'SELECT product_id, min_quantity, percent_bp FROM quantity_discounts WHERE active AND product_id = ANY($1::uuid[]) ORDER BY min_quantity DESC',
+      [[...units.keys()]])).rows;
+    let off = 0;
+    for (const l of priced) {
+      if (l.promotionId) continue;
+      const pid = productOf.get(l.variantId)!;
+      const tier = tiers.find(t => t.product_id === pid && t.min_quantity <= units.get(pid)!);
+      if (!tier) continue;
+      const base = (l.unitPriceMinor - l.modifiersMinor) * l.quantity;
+      const d = Math.floor((base * tier.percent_bp) / 10_000);
+      if (d <= 0) continue;
+      l.quantityDiscountMinor = d; l.quantityDiscountPercentBp = tier.percent_bp;
+      off += d;
+    }
+    return off;
   }
 
   /** KSEL-004: active groups (with active options) of the given products, by sort order. */
@@ -240,10 +271,10 @@ export class OrdersService {
           let lineNo = 0;
           for (const l of q.items) {
             await c.query(
-              `INSERT INTO order_items(tenant_id, order_id, line_no, variant_id, sku, name, quantity, unit_price_minor, subtotal_minor, note, regular_unit_price_minor, promotion_id, modifiers, modifiers_minor)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+              `INSERT INTO order_items(tenant_id, order_id, line_no, variant_id, sku, name, quantity, unit_price_minor, subtotal_minor, note, regular_unit_price_minor, promotion_id, modifiers, modifiers_minor, quantity_discount_minor, quantity_discount_bp)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
               [p.tenantId, o.id, ++lineNo, l.variantId, l.sku, l.name, l.quantity, l.unitPriceMinor, l.subtotalMinor, l.note, l.regularUnitPriceMinor, l.promotionId,
-                JSON.stringify(l.modifiers), l.modifiersMinor]);
+                JSON.stringify(l.modifiers), l.modifiersMinor, l.quantityDiscountMinor, l.quantityDiscountPercentBp]);
             await c.query(
               `INSERT INTO stock_movements(tenant_id, branch_id, variant_id, kind, quantity, order_id, actor_type, actor_id)
                VALUES ($1,$2,$3,'RESERVE',$4,$5,'DEVICE',$6)`, [p.tenantId, p.branchId, l.variantId, l.quantity, o.id, p.deviceId]);
@@ -285,7 +316,7 @@ export class OrdersService {
       id: o.id, branchId: o.branch_id, deviceId: o.device_id, channel: o.channel, status: o.status,
       serviceNumber: o.service_number, businessDate: o.business_date, subtotalMinor: o.subtotal_minor, discountMinor: o.discount_minor,
       couponCode: o.coupon_code, totalMinor: o.total_minor, currency: 'BRL',
-      items: items.map(i => ({ variantId: i.variant_id, sku: i.sku, name: i.name, quantity: i.quantity, unitPriceMinor: i.unit_price_minor, subtotalMinor: i.subtotal_minor, note: i.note, regularUnitPriceMinor: i.regular_unit_price_minor, modifiers: i.modifiers ?? [] })),
+      items: items.map(i => ({ variantId: i.variant_id, sku: i.sku, name: i.name, quantity: i.quantity, unitPriceMinor: i.unit_price_minor, subtotalMinor: i.subtotal_minor, note: i.note, regularUnitPriceMinor: i.regular_unit_price_minor, modifiers: i.modifiers ?? [], quantityDiscountMinor: i.quantity_discount_minor ?? 0, quantityDiscountPercentBp: i.quantity_discount_bp ?? null })),
       fulfillment: o.fulfillment, note: o.note,
       payments: payments.map(paymentView), acknowledged: !!o.acknowledged_at,
       createdAt: (o.created_at as Date).toISOString(), updatedAt: (o.updated_at as Date).toISOString(),

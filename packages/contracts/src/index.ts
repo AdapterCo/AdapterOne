@@ -343,6 +343,13 @@ export const ModifierCreateRequest = z.strictObject({
   priceMinor: z.int().min(0).max(100000).default(0),
   sortOrder: z.int().min(0).max(1000).default(0),
 });
+/** PRICE-003: "a partir de N unidades do produto, X% de desconto" (percent in basis points; 1000 = 10%). */
+export const QuantityDiscountCreateRequest = z.strictObject({
+  productId: Uuid,
+  minQuantity: z.int().min(2).max(99),
+  percentBp: z.int().min(1).max(9000),
+});
+export const CatalogQuantityDiscount = z.object({ minQuantity: z.int(), percentBp: z.int() });
 export const CatalogProduct = z.object({
   id: Uuid, categoryId: Uuid, name: z.string(), description: z.string(),
   allergens: z.array(Allergen), mayContain: z.array(Allergen), nutrition: Nutrition.nullable(),
@@ -351,6 +358,8 @@ export const CatalogProduct = z.object({
   featured: z.boolean(),
   /** KSEL-004: active groups with their active options, by sort order. */
   modifierGroups: z.array(CatalogModifierGroup).max(10),
+  /** PRICE-003: active tiers by minQuantity; the highest reached by the product's units in the order applies. */
+  quantityDiscounts: z.array(CatalogQuantityDiscount).max(5),
   variants: z.array(CatalogVariant),
 });
 export const CatalogPayload = z.object({
@@ -400,6 +409,9 @@ export const OrderItem = z.object({
   regularUnitPriceMinor: PositiveMoneyMinor.nullable(),
   /** KSEL-004: options chosen, snapshot at order time; their sum per unit is already in unitPriceMinor. */
   modifiers: z.array(z.object({ id: Uuid, group: z.string(), name: z.string(), priceMinor: MoneyMinor })),
+  /** PRICE-003: discount on this line (already out of the order subtotal; line net = subtotalMinor - this). */
+  quantityDiscountMinor: MoneyMinor,
+  quantityDiscountPercentBp: z.int().nullable(),
 });
 export const AppliedCoupon = z.object({ code: z.string(), description: z.string(), discountMinor: PositiveMoneyMinor });
 export const Quote = z.object({
@@ -462,6 +474,8 @@ export type PromotionCreateRequest = z.infer<typeof PromotionCreateRequest>;
 export type PriceChangeCreateRequest = z.infer<typeof PriceChangeCreateRequest>;
 export type ModifierGroupCreateRequest = z.infer<typeof ModifierGroupCreateRequest>;
 export type ModifierCreateRequest = z.infer<typeof ModifierCreateRequest>;
+export type QuantityDiscountCreateRequest = z.infer<typeof QuantityDiscountCreateRequest>;
+export type CatalogQuantityDiscount = z.infer<typeof CatalogQuantityDiscount>;
 export type StockAdjustRequest = z.infer<typeof StockAdjustRequest>;
 export type CatalogPayload = z.infer<typeof CatalogPayload>;
 export type SignedCatalog = z.infer<typeof SignedCatalog>;

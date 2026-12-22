@@ -1,3 +1,11 @@
+/// Basis points as a percent: 1000 -> "10%", 1250 -> "12,5%".
+String formatPercentBp(int bp) {
+  final whole = bp ~/ 100, frac = bp % 100;
+  if (frac == 0) return '$whole%';
+  final f = frac % 10 == 0 ? '${frac ~/ 10}' : frac.toString().padLeft(2, '0');
+  return '$whole,$f%';
+}
+
 /// BRL amounts are integer centavos everywhere; this is the only formatting point.
 String formatBrl(int minor) {
   final negative = minor < 0;

@@ -2,8 +2,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { api } from '@/lib/api';
-import { ALLERGENS, NUTRIENTS, WEEKDAYS, clock, decigrams, money } from '@/lib/format';
-import { createModifier, createModifierGroup, setModifierActive, updateProductAvailability, updateProductInfo } from '../../actions';
+import { ALLERGENS, NUTRIENTS, WEEKDAYS, clock, decigrams, money, percent } from '@/lib/format';
+import { createModifier, createModifierGroup, createQuantityDiscount, disableQuantityDiscount, setModifierActive, updateProductAvailability, updateProductInfo } from '../../actions';
 
 const groupRule = (min: number, max: number) =>
   min === 1 && max === 1 ? 'escolha única obrigatória' : min === 0 ? `opcional, até ${max}` : min === max ? `escolha ${min}` : `escolha de ${min} a ${max}`;
@@ -14,10 +14,12 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
   const products = await api<any[]>('GET', '/v1/admin/products');
   const p = products.find(x => x.id === id);
   if (!p) notFound();
-  const [branches, modifiers] = await Promise.all([
+  const [branches, modifiers, tiers] = await Promise.all([
     api<any[]>('GET', '/v1/admin/branches'),
     api<any[]>('GET', `/v1/admin/products/${encodeURIComponent(id)}/modifiers`),
+    api<any[]>('GET', `/v1/admin/products/${encodeURIComponent(id)}/quantity-discounts`),
   ]);
+  const activeTiers = tiers.filter(t => t.active);
   const zones = [...new Set(branches.map(b => b.timezone as string))];
   const byDay = new Map<number, { startMinute: number; endMinute: number }[]>();
   for (const w of p.availability) byDay.set(w.weekday, [...(byDay.get(w.weekday) ?? []), w]);
@@ -121,6 +123,48 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
         </div>
         <div style={{ marginTop: 16 }}><Submit>Salvar informações</Submit></div>
       </ActionForm>
+      <div className="card" style={{ marginTop: 16 }}>
+        <h2>Desconto por quantidade</h2>
+        <p className="muted" style={{ fontSize: 13 }}>
+          Faixas progressivas: vale a maior faixa atingida somando as unidades do produto no pedido (todas as variações).
+          O desconto incide sobre o preço base, sem adicionais, e não se soma a uma promoção: o item em promoção fica só com
+          a promoção. Cupons são aplicados depois. Vale em todas as lojas e canais; o servidor calcula, o terminal só exibe.
+        </p>
+        {activeTiers.length > 0 ? (
+          <table>
+            <thead><tr><th>A partir de</th><th>Desconto</th><th></th></tr></thead>
+            <tbody>
+              {activeTiers.map(t => (
+                <tr key={t.id}>
+                  <td>{t.minQuantity} unidades</td>
+                  <td>{percent(t.percentBp)}</td>
+                  <td>
+                    <ActionForm action={disableQuantityDiscount} className="">
+                      <input type="hidden" name="id" value={t.id} />
+                      <input type="hidden" name="productId" value={p.id} />
+                      <Submit className="danger">Desativar</Submit>
+                    </ActionForm>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <p className="note">Sem desconto por quantidade.</p>}
+        {activeTiers.length < 5 && (
+          <ActionForm action={createQuantityDiscount} className="">
+            <input type="hidden" name="productId" value={p.id} />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 10 }}>
+              <div className="field" style={{ margin: 0, width: 150 }}><label htmlFor="qd-min">A partir de (unidades)</label>
+                <input id="qd-min" name="minQuantity" type="number" min={2} max={99} required /></div>
+              <div className="field" style={{ margin: 0, width: 150 }}><label htmlFor="qd-pct">Desconto (%)</label>
+                <input id="qd-pct" name="percent" inputMode="decimal" placeholder="10" required /></div>
+              <Submit>Adicionar faixa</Submit>
+            </div>
+          </ActionForm>
+        )}
+        <p className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>Até 5 faixas, de 2 a 99 unidades e até 90%. Uma quantidade maior precisa de um desconto maior.</p>
+      </div>
+
       <div className="card" style={{ marginTop: 16 }}>
         <h2>Adicionais e ingredientes</h2>
         <p className="muted" style={{ fontSize: 13 }}>

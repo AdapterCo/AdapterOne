@@ -71,7 +71,22 @@ class Cart {
   }
 
   int get count => lines.fold(0, (s, l) => s + l.quantity);
-  int get estimatedTotalMinor => lines.fold(0, (s, l) => s + l.subtotalMinor);
+  /// Estimate after quantity discounts (PRICE-003), before the coupon.
+  int get estimatedTotalMinor => lines.fold(0, (s, l) => s + l.subtotalMinor - quantityDiscountMinorOf(l));
+
+  /// PRICE-003, same rule as the server: the highest tier reached by all units of the product in the cart, on the
+  /// base price (options excluded) of lines not under a promotion, rounded down per line. Estimate only.
+  int quantityDiscountMinorOf(CartLine l) => _quantityTier(l) == null ? 0 : (l.variant.priceMinor * l.quantity * _quantityTier(l)!.percentBp) ~/ 10000;
+  QuantityDiscount? quantityTierOf(CartLine l) => quantityDiscountMinorOf(l) > 0 ? _quantityTier(l) : null;
+
+  QuantityDiscount? _quantityTier(CartLine l) {
+    final v = l.variant;
+    if (v.quantityDiscounts.isEmpty || v.promotionAt(DateTime.now()) != null) return null;
+    final units = lines
+        .where((x) => v.productId.isEmpty ? x.variant.id == v.id : x.variant.productId == v.productId)
+        .fold(0, (s, x) => s + x.quantity);
+    return QuantityDiscount.reached(v.quantityDiscounts, units);
+  }
   bool get isEmpty => lines.isEmpty;
 
   int _quantityOf(String variantId) => lines.where((l) => l.variant.id == variantId).fold(0, (s, l) => s + l.quantity);

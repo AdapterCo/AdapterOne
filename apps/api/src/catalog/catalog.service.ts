@@ -8,7 +8,7 @@ import type { DevicePrincipal, TenantAdmin } from '../auth/principal.js';
 import { AppError, notFound } from '../common/errors.js';
 import { Db, isCheckViolation, isUniqueViolation, type Client } from '../db/db.js';
 import { CatalogSigner } from './catalog-signer.js';
-import type { ModifierCreateRequest, ModifierGroupCreateRequest, PriceChangeCreateRequest } from '@adapter/contracts';
+import type { ModifierCreateRequest, ModifierGroupCreateRequest, PriceChangeCreateRequest, QuantityDiscountCreateRequest } from '@adapter/contracts';
 import { applyDuePriceChanges } from './price-changes.js';
 
 /** KSEL-007: API field ↔ products column. Order matters only for SQL parameter lists. */
@@ -86,6 +86,17 @@ async function activeModifierGroups(c: Client) {
     let g = list.find(x => x.id === r.id);
     if (!g) { g = { id: r.id, name: r.name, minSelect: r.min_select, maxSelect: r.max_select, options: [] }; list.push(g); }
     if (g.options.length < 30) g.options.push({ id: r.mid, name: r.mname, priceMinor: r.price_minor });
+    out.set(r.product_id, list);
+  }
+  return out;
+}
+
+/** PRICE-003: active tiers per product, by minimum quantity. */
+async function activeQuantityDiscounts(c: Client) {
+  const out = new Map<string, { minQuantity: number; percentBp: number }[]>();
+  for (const r of (await c.query('SELECT product_id, min_quantity, percent_bp FROM quantity_discounts WHERE active ORDER BY min_quantity')).rows) {
+    const list = out.get(r.product_id) ?? [];
+    list.push({ minQuantity: r.min_quantity, percentBp: r.percent_bp });
     out.set(r.product_id, list);
   }
   return out;
@@ -372,6 +383,47 @@ export class CatalogService {
     });
   }
 
+  // ---------- quantity discounts (PRICE-003) ----------
+  async listQuantityDiscounts(p: TenantAdmin, productId: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      if (!(await c.query('SELECT 1 FROM products WHERE id = $1', [productId])).rowCount) throw notFound();
+      return (await c.query('SELECT * FROM quantity_discounts WHERE product_id = $1 ORDER BY active DESC, min_quantity, created_at DESC', [productId])).rows
+        .map(r => ({ id: r.id, minQuantity: r.min_quantity, percentBp: r.percent_bp, active: r.active, createdAt: (r.created_at as Date).toISOString() }));
+    });
+  }
+
+  /**
+   * Tiers are progressive: a larger minimum must give a larger percent. The product row is locked so that two
+   * concurrent creations cannot both pass that check.
+   */
+  async createQuantityDiscount(p: TenantAdmin, b: QuantityDiscountCreateRequest, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      if (!(await c.query('SELECT 1 FROM products WHERE id = $1 FOR UPDATE', [b.productId])).rowCount) throw notFound();
+      const tiers = (await c.query('SELECT min_quantity, percent_bp FROM quantity_discounts WHERE product_id = $1 AND active', [b.productId])).rows;
+      if (tiers.some(t => t.min_quantity === b.minQuantity)) throw new AppError('CONFLICT', 409, 'This product already has a tier for that quantity');
+      if (tiers.length >= 5) throw new AppError('VALIDATION_FAILED', 400, 'A product has at most 5 active tiers');
+      if (tiers.some(t => (t.min_quantity < b.minQuantity && t.percent_bp >= b.percentBp) || (t.min_quantity > b.minQuantity && t.percent_bp <= b.percentBp))) {
+        throw new AppError('VALIDATION_FAILED', 400, 'Tiers must be progressive: a larger quantity needs a larger percent');
+      }
+      const r = (await c.query(
+        'INSERT INTO quantity_discounts(tenant_id, product_id, min_quantity, percent_bp) VALUES ($1,$2,$3,$4) RETURNING id, created_at',
+        [p.tenantId, b.productId, b.minQuantity, b.percentBp])).rows[0];
+      await this.bump(c);
+      await this.audit.record(c, p.tenantId, this.actor(p), 'QUANTITY_DISCOUNT_CREATED', 'quantity_discount', r.id, cid, { minQuantity: b.minQuantity, percentBp: b.percentBp });
+      return { id: r.id as string, minQuantity: b.minQuantity, percentBp: b.percentBp, active: true, createdAt: (r.created_at as Date).toISOString() };
+    });
+  }
+
+  async disableQuantityDiscount(p: TenantAdmin, id: string, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      const r = (await c.query('UPDATE quantity_discounts SET active = false WHERE id = $1 AND active RETURNING min_quantity, percent_bp', [id])).rows[0];
+      if (!r) throw notFound();
+      await this.bump(c);
+      await this.audit.record(c, p.tenantId, this.actor(p), 'QUANTITY_DISCOUNT_DISABLED', 'quantity_discount', id, cid, { minQuantity: r.min_quantity, percentBp: r.percent_bp });
+      return { id, active: false };
+    });
+  }
+
   // ---------- scheduled regular-price changes (PRICE-002) ----------
   async listPriceChanges(p: TenantAdmin) {
     return this.db.tx(this.ctx(p), async c => {
@@ -491,13 +543,15 @@ export class CatalogService {
         list.push({ priceMinor: x.amount_minor, label: x.label, startsAt: iso(x.starts_at), endsAt: iso(x.ends_at) });
         promos.set(x.variant_id, list);
       }
-      const products = new Map<string, { id: string; categoryId: string; name: string; description: string; availability: AvailabilityWindow[]; featured: boolean; modifierGroups: unknown[]; variants: unknown[] } & ReturnType<typeof productInfo>>();
+      const products = new Map<string, { id: string; categoryId: string; name: string; description: string; availability: AvailabilityWindow[]; featured: boolean; modifierGroups: unknown[]; quantityDiscounts: unknown[]; variants: unknown[] } & ReturnType<typeof productInfo>>();
       const modGroups = await activeModifierGroups(c);
+      const qtyDiscounts = await activeQuantityDiscounts(c);
       for (const r of rows) {
         let pr = products.get(r.product_id);
         if (!pr) {
           pr = { id: r.product_id, categoryId: r.category_id, name: r.product_name, description: r.description, ...productInfo(r), availability: windows.get(r.product_id) ?? [], featured: r.featured,
-            modifierGroups: (modGroups.get(r.product_id) ?? []).slice(0, 10), variants: [] };
+            modifierGroups: (modGroups.get(r.product_id) ?? []).slice(0, 10),
+            quantityDiscounts: (qtyDiscounts.get(r.product_id) ?? []).slice(0, 5), variants: [] };
           products.set(r.product_id, pr);
         }
         pr.variants.push({

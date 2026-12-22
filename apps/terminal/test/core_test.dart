@@ -283,6 +283,42 @@ void main() {
     expect(cart.lines.first.quantity, 2);
   });
 
+  test('quantity discounts: parsed tolerantly, summed across variants, highest tier, no promo stacking, options excluded', () {
+    final j = jsonDecode(_payload()) as Map<String, dynamic>;
+    (j['products'] as List).first['quantityDiscounts'] = [
+      {'minQuantity': 5, 'percentBp': 1500},
+      {'minQuantity': 3, 'percentBp': 1000},
+      {'minQuantity': 1, 'percentBp': 9000}, // below the minimum: ignored
+      {'minQuantity': 4},
+    ];
+    final p = Catalog.fromPayload(jsonEncode(j)).products.single;
+    expect(p.quantityDiscounts.map((t) => [t.minQuantity, t.percentBp]), [[3, 1000], [5, 1500]]);
+    expect(p.quantityDiscountLabel, '3+ un.: -10% (até -15%)');
+    expect(Catalog.fromPayload(_payload()).products.single.quantityDiscounts, isEmpty, reason: 'older catalogs');
+    expect([formatPercentBp(1000), formatPercentBp(1250), formatPercentBp(1205)], ['10%', '12,5%', '12,05%']);
+
+    const tiers = [QuantityDiscount(3, 1000), QuantityDiscount(5, 1500)];
+    final now = DateTime.now();
+    final single = CatalogVariant(id: 'a', sku: 'A', barcode: null, name: 'Simples', priceMinor: 2290, available: 50, productId: 'p', quantityDiscounts: tiers);
+    final duplo = CatalogVariant(id: 'b', sku: 'B', barcode: null, name: 'Duplo', priceMinor: 3290, available: 50, productId: 'p', quantityDiscounts: tiers);
+    final promo = CatalogVariant(id: 'c', sku: 'C', barcode: null, name: 'Promo', priceMinor: 3000, available: 50, productId: 'p', quantityDiscounts: tiers,
+        promotions: [CatalogPromotion(priceMinor: 2500, label: '', startsAt: now.subtract(const Duration(hours: 1)), endsAt: now.add(const Duration(hours: 1)))]);
+    final bacon = ModifierOption(id: 'm', name: 'Bacon', priceMinor: 400);
+
+    final cart = Cart()..add(single, 'Burger')..add(single, 'Burger');
+    expect(cart.estimatedTotalMinor, 4580, reason: 'two units: below the first tier');
+    cart.add(duplo, 'Burger'); // 3 units of the product
+    expect([cart.quantityDiscountMinorOf(cart.lines[0]), cart.quantityDiscountMinorOf(cart.lines[1])], [458, 329]);
+    expect(cart.estimatedTotalMinor, 4580 + 3290 - 787, reason: 'same numbers as the server test');
+    cart..add(single, 'Burger')..add(single, 'Burger'); // 5 units: 15%, 3290 x 15% = 493.5 -> 493
+    expect([cart.quantityDiscountMinorOf(cart.lines[0]), cart.quantityDiscountMinorOf(cart.lines[1]), cart.quantityTierOf(cart.lines[1])?.percentBp], [1374, 493, 1500]);
+
+    final mixed = Cart()..add(promo, 'Burger')..add(single, 'Burger', modifiers: [bacon])..add(single, 'Burger', modifiers: [bacon]);
+    expect(mixed.quantityTierOf(mixed.lines[0]), isNull);
+    expect(mixed.quantityDiscountMinorOf(mixed.lines[0]), 0, reason: 'a promoted line is not discounted again');
+    expect(mixed.quantityDiscountMinorOf(mixed.lines[1]), 458, reason: '10% of 2 x 22,90, not of the bacon');
+  });
+
   test('cart sends only the coupon code; a cart change drops the server discount preview', () {
     final v = Catalog.fromPayload(_payload()).products.single.variants.single;
     final cart = Cart()..add(v, 'Burger');

@@ -5,6 +5,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'availability.dart';
+import 'money.dart';
 import 'product_info.dart';
 
 class CatalogCategory {
@@ -84,6 +85,33 @@ class ModifierGroup {
       ];
 }
 
+/// PRICE-003: "a partir de [minQuantity] unidades do produto, [percentBp] de desconto" (basis points).
+class QuantityDiscount {
+  const QuantityDiscount(this.minQuantity, this.percentBp);
+  final int minQuantity;
+  final int percentBp;
+
+  /// Sorted by minimum quantity; malformed entries (older or tampered payloads) are ignored.
+  static List<QuantityDiscount> listFromJson(Object? raw) {
+    final out = <QuantityDiscount>[
+      if (raw is List)
+        for (final t in raw)
+          if (t is Map && t['minQuantity'] is int && t['percentBp'] is int && (t['minQuantity'] as int) > 1 && (t['percentBp'] as int) > 0)
+            QuantityDiscount(t['minQuantity'] as int, t['percentBp'] as int),
+    ]..sort((a, b) => a.minQuantity.compareTo(b.minQuantity));
+    return List.unmodifiable(out);
+  }
+
+  /// The highest tier reached by [units], or null.
+  static QuantityDiscount? reached(List<QuantityDiscount> tiers, int units) {
+    QuantityDiscount? best;
+    for (final t in tiers) {
+      if (t.minQuantity <= units) best = t;
+    }
+    return best;
+  }
+}
+
 class CatalogVariant {
   CatalogVariant({
     required this.id,
@@ -93,9 +121,15 @@ class CatalogVariant {
     required this.priceMinor,
     required this.available,
     this.promotions = const [],
+    this.productId = '',
+    this.quantityDiscounts = const [],
   });
   final String id;
   final String sku;
+
+  /// PRICE-003: units of the same product add up across variants to reach a tier.
+  final String productId;
+  final List<QuantityDiscount> quantityDiscounts;
   final String? barcode;
   final String name;
 
@@ -132,9 +166,19 @@ class CatalogProduct {
     this.availability = const [],
     this.featured = false,
     this.modifierGroups = const [],
+    this.quantityDiscounts = const [],
   });
   final String id;
   final String categoryId;
+
+  /// PRICE-003: tiers by minimum quantity (empty = none).
+  final List<QuantityDiscount> quantityDiscounts;
+
+  /// "3+ un.: -10%" for the first tier (the card has room for one line).
+  String? get quantityDiscountLabel => quantityDiscounts.isEmpty
+      ? null
+      : '${quantityDiscounts.first.minQuantity}+ un.: -${formatPercentBp(quantityDiscounts.first.percentBp)}'
+          '${quantityDiscounts.length > 1 ? ' (até -${formatPercentBp(quantityDiscounts.last.percentBp)})' : ''}';
   final String name;
   final String description;
   final List<CatalogVariant> variants;
@@ -211,6 +255,7 @@ class Catalog {
             availability: AvailabilityWindow.listFromJson(p['availability']),
             featured: p['featured'] == true,
             modifierGroups: ModifierGroup.listFromJson(p['modifierGroups']),
+            quantityDiscounts: QuantityDiscount.listFromJson(p['quantityDiscounts']),
             variants: [
               for (final v in p['variants'] as List)
                 CatalogVariant(
@@ -221,6 +266,8 @@ class Catalog {
                   priceMinor: v['priceMinor'] as int,
                   available: v['available'] as int,
                   promotions: CatalogPromotion.listFromJson(v['promotions']),
+                  productId: p['id'] as String,
+                  quantityDiscounts: QuantityDiscount.listFromJson(p['quantityDiscounts']),
                 ),
             ],
           ),

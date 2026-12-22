@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import {
   BranchCreateRequest, CategoryUpsert, CouponCreateRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
-  ModifierCreateRequest, ModifierGroupCreateRequest, PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
+  ModifierCreateRequest, ModifierGroupCreateRequest, QuantityDiscountCreateRequest, PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import type { FastifyRequest } from 'fastify';
 import { AuditService } from '../audit/audit.service.js';
@@ -152,6 +152,21 @@ export class AdminController {
   // ---------- modifiers (KSEL-004) ----------
   @Get('products/:id/modifiers') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
   listModifiers(@Principal() p: TenantAdmin, @Param('id') id: string) { return this.catalog.listModifiers(p, uuidParam(id)); }
+
+  @Get('products/:id/quantity-discounts') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  listQuantityDiscounts(@Principal() p: TenantAdmin, @Param('id') id: string) {
+    return this.catalog.listQuantityDiscounts(p, uuidParam(id));
+  }
+
+  @Post('quantity-discounts') @Roles('OWNER', 'MANAGER')
+  createQuantityDiscount(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.catalog.createQuantityDiscount(p, parse(QuantityDiscountCreateRequest, b), String(r.id));
+  }
+
+  @Post('quantity-discounts/:id/disable') @HttpCode(200) @Roles('OWNER', 'MANAGER')
+  disableQuantityDiscount(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
+    return this.catalog.disableQuantityDiscount(p, uuidParam(id), String(r.id));
+  }
 
   @Post('modifier-groups') @Roles('OWNER', 'MANAGER')
   createModifierGroup(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {

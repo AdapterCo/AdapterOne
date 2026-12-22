@@ -80,6 +80,23 @@
                 "priceMinor"
               ]
             }
+          },
+          "quantityDiscountMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000
+          },
+          "quantityDiscountPercentBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -91,7 +108,9 @@
           "subtotalMinor",
           "note",
           "regularUnitPriceMinor",
-          "modifiers"
+          "modifiers",
+          "quantityDiscountMinor",
+          "quantityDiscountPercentBp"
         ]
       }
     },

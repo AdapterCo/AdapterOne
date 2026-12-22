@@ -289,3 +289,35 @@ Total do servidor R$ 76,70 (2 × 26,90 + 22,90), igual ao carrinho; Pix simulado
 
 **Não validado:** caixa (PDV) e app Windows; exibição na cozinha e no comprovante (F5/impressora). KSEL-004 continua
 `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Desconto por quantidade e progressivo — PRICE-003 (2026-12-21)
+
+**Implementado:** migration `0013_quantity_discounts.sql` (`quantity_discounts` com RLS, FK composta e uma faixa
+ativa por quantidade; `order_items.quantity_discount_minor` e `quantity_discount_bp` com CHECK). API:
+`GET /v1/admin/products/{id}/quantity-discounts`, criação (progressiva, com trava no produto) e desativação, auditadas.
+Cotação e pedido somam as unidades do produto em todas as linhas e aplicam a maior faixa ao preço base, exceto em itens
+em promoção; o cupom é calculado depois. O catálogo assinado leva as faixas. Terminal: faixa no cartão, desconto
+estimado por linha no carrinho. Painel: seção "Desconto por quantidade" no produto e desconto na lista de pedidos.
+Decisões na ADR 0015.
+
+**Defeito anterior corrigido no aparelho:** com o carrinho aberto (painel inferior), tocar em "+" ou "−" mudava a
+quantidade mas a tela continuava mostrando o valor antigo até fechar e abrir de novo. O painel agora escuta as mudanças
+do carrinho. Conferido no moto g 20 (2 → 3 com o desconto aparecendo na hora).
+
+**Testes automáticos:** fundação 11/11, contracts 6/6, payment-adapters 5/5, peripheral-adapters 4/4, simulador 3/3,
+API 72/72 (3 novos em `quantity-discounts.test.ts`: quantidade mínima, teto de 90%, fracionário e campo desconhecido
+recusados; produto de outra empresa 404; quantidade repetida 409; faixas não progressivas recusadas nos dois sentidos;
+três criações simultâneas da mesma faixa, só uma aceita; isolamento entre empresas na lista, na desativação e no
+catálogo; unidades somadas entre variações; maior faixa; arredondamento para baixo por linha; snapshot preservado após
+desativar a faixa; promoção sem acúmulo; adicionais fora da base; cupom sobre o subtotal líquido). Terminal:
+`flutter analyze` sem problemas, `flutter test` 18/18 (leitura tolerante, rótulo, formatação de percentual, mesmos
+valores do teste da API, promoção e adicionais). Typecheck e `next build` sem erros.
+
+**E2E (One Manager + moto g 20, simulação, 21/12):** no painel criei para o Chicken Crispy as faixas 3+ = 10% e
+5+ = 15%; uma faixa 6+ = 12% foi recusada com "As faixas precisam ser progressivas". No celular o cartão mostrou
+"3+ un.: -10% (até -15%)". Com 3 unidades o carrinho mostrou "-R$ 7,47 (10%)"; com 5, o servidor cobrou R$ 105,83
+(5 × 24,90 − 15%, sem aviso de divergência) e o Pix simulado foi aprovado (pedido nº 4). O painel mostra
+"desconto por quantidade −R$ 18,67 (15%)" no pedido.
+
+**Não validado:** caixa (PDV) e app Windows; comprovante e fiscal (F7). PRICE-003 continua
+`PENDENTE_VALIDACAO_COMERCIAL`.
