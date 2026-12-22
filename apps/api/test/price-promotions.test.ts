@@ -96,3 +96,47 @@ test('a promotion never raises the price: lowering the regular price below it wi
   assert.deepEqual([q.body.items[0].unitPriceMinor, q.body.items[0].regularUnitPriceMinor], [2490, null]);
   assert.deepEqual((await catalogVariant(A.variant2)).promotions, [], 'not advertised either');
 });
+
+/** Current weekday in the branch's zone (test branches use the default America/Sao_Paulo). */
+const localWeekday = () => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(
+  new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', weekday: 'short' }).format(new Date()));
+
+test('PRICE-007 happy hour: charged only inside its weekly windows; validated, listed and published', async () => {
+  const today = localWeekday(), other = (today + 1) % 7;
+  const base = { amountMinor: 1790, startsAt: at(-1), endsAt: at(60) };
+  assert.equal((await promo(A, { ...base, hours: [{ weekday: today, startMinute: 1020, endMinute: 960 }] })).status, 400, 'end before start');
+  assert.equal((await promo(A, { ...base, hours: [{ weekday: 7, startMinute: 0, endMinute: 60 }] })).status, 400, 'bad weekday');
+  assert.equal((await promo(A, { ...base, hours: [
+    { weekday: today, startMinute: 600, endMinute: 720 }, { weekday: today, startMinute: 700, endMinute: 800 }] })).status, 400, 'overlapping windows');
+
+  // Window on another weekday only: inside the period but outside the happy hour → regular price.
+  const closed = await promo(A, { ...base, label: 'Happy hour', hours: [{ weekday: other, startMinute: 1020, endMinute: 1140 }] });
+  assert.equal(closed.status, 201, JSON.stringify(closed.body));
+  assert.deepEqual(closed.body.hours, [{ weekday: other, startMinute: 1020, endMinute: 1140 }]);
+  let q = await quote(A.variant, 2);
+  assert.deepEqual([q.body.items[0].unitPriceMinor, q.body.items[0].regularUnitPriceMinor, q.body.totalMinor], [2290, null, 4580]);
+  const v = await catalogVariant(A.variant);
+  assert.deepEqual(v.promotions.map((x: any) => [x.priceMinor, x.label, x.hours]), [[1790, 'Happy hour', [{ weekday: other, startMinute: 1020, endMinute: 1140 }]]]);
+  const listed = (await a.http('GET', '/v1/admin/promotions', { token: A.admin })).body.find((x: any) => x.id === closed.body.id);
+  assert.deepEqual([listed.status, listed.hours.length, listed.inHoursNow], ['ACTIVE', 1, false], 'in the period, outside the happy hour');
+  assert.equal((await a.http('POST', `/v1/admin/promotions/${closed.body.id}/cancel`, { token: A.admin })).status, 200);
+
+  // Window covering the whole of today: charged, snapshotted, and the period overlap rule still applies.
+  const open = await promo(A, { ...base, hours: [{ weekday: other, startMinute: 0, endMinute: 60 }, { weekday: today, startMinute: 0, endMinute: 1440 }] });
+  assert.equal(open.status, 201, JSON.stringify(open.body));
+  assert.deepEqual(open.body.hours.map((w: any) => w.weekday), [today, other].sort((x, y) => x - y), 'sorted by weekday');
+  assert.equal((await promo(A, { ...base, amountMinor: 1500 })).status, 409, 'same period overlaps even with hours');
+  assert.equal((await a.http('GET', '/v1/admin/promotions', { token: A.admin })).body.find((x: any) => x.id === open.body.id).inHoursNow, true);
+  q = await quote(A.variant, 2);
+  assert.deepEqual([q.body.items[0].unitPriceMinor, q.body.items[0].regularUnitPriceMinor, q.body.totalMinor], [1790, 2290, 3580]);
+  const o = await a.http('POST', '/v1/orders', { token: A.kiosk.token, headers: { 'idempotency-key': key() }, body: { items: [{ variantId: A.variant, quantity: 1 }] } });
+  assert.equal(o.status, 201, JSON.stringify(o.body));
+  assert.deepEqual([o.body.items[0].unitPriceMinor, o.body.items[0].regularUnitPriceMinor], [1790, 2290], 'snapshotted');
+  assert.equal((await a.http('POST', `/v1/orders/${o.body.id}/cancel`, { token: A.kiosk.token })).status, 200);
+
+  // Tenant B never sees A's windows; cancelling keeps the hours in the view.
+  assert.equal((await a.http('GET', '/v1/admin/promotions', { token: B.admin })).body.length, 0);
+  const c = await a.http('POST', `/v1/admin/promotions/${open.body.id}/cancel`, { token: A.admin });
+  assert.deepEqual([c.status, c.body.status, c.body.hours.length], [200, 'CANCELLED', 2]);
+  assert.equal((await quote()).body.items[0].unitPriceMinor, 2290);
+});

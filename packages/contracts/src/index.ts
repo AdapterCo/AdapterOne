@@ -240,7 +240,7 @@ export const AvailabilityWindow = z.strictObject({
   endMinute: z.int().min(1).max(1440),
 }).refine(w => w.endMinute > w.startMinute, 'endMinute must be after startMinute (split periods that cross midnight)');
 /** Empty = always available. Overlapping windows on the same day are refused. */
-const AvailabilityList = z.array(AvailabilityWindow).max(28).superRefine((ws, ctx) => {
+export const AvailabilityList = z.array(AvailabilityWindow).max(28).superRefine((ws, ctx) => {
   const sorted = [...ws].sort((a, b) => a.weekday - b.weekday || a.startMinute - b.startMinute);
   for (let i = 1; i < sorted.length; i++) {
     const [a, b] = [sorted[i - 1]!, sorted[i]!];
@@ -303,6 +303,8 @@ export const PromotionCreateRequest = z.strictObject({
   label: z.string().trim().max(40).regex(/^[^\p{Cc}]*$/u, 'Control characters are not allowed').default(''),
   startsAt: IsoDateTime,
   endsAt: IsoDateTime,
+  /** PRICE-007 happy hour: weekly windows (branch local time) inside the period. Empty = the whole period. */
+  hours: AvailabilityList.default([]),
 }).superRefine((p, ctx) => {
   const start = Date.parse(p.startsAt), end = Date.parse(p.endsAt);
   if (end <= start) ctx.addIssue({ code: 'custom', path: ['endsAt'], message: 'endsAt must be after startsAt' });
@@ -316,7 +318,11 @@ export const PriceChangeCreateRequest = z.strictObject({
   effectiveAt: IsoDateTime,
 });
 /** Catalog view of a promotion that has not ended. The server charges LEAST(regular, promotion) while it is active. */
-export const CatalogPromotion = z.object({ priceMinor: PositiveMoneyMinor, label: z.string(), startsAt: IsoDateTime, endsAt: IsoDateTime });
+export const CatalogPromotion = z.object({
+  priceMinor: PositiveMoneyMinor, label: z.string(), startsAt: IsoDateTime, endsAt: IsoDateTime,
+  /** PRICE-007: weekly windows in the branch timezone; empty = the whole period. */
+  hours: z.array(AvailabilityWindow).max(28),
+});
 export const CatalogVariant = z.object({
   id: Uuid, sku: z.string(), barcode: z.string().nullable(), name: z.string(),
   /** Regular branch price. */

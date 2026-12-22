@@ -63,14 +63,31 @@ const productInfo = (row: Record<string, unknown>) => ({
 
 const iso = (d: Date) => d.toISOString();
 
-const promotionView = (r: Record<string, any>) => {
+/** PRICE-007: weekly windows of each promotion, by promotion id (RLS scopes them to the tenant). */
+async function promotionHours(c: Client, ids: string[]) {
+  const m = new Map<string, AvailabilityWindow[]>();
+  if (!ids.length) return m;
+  for (const w of (await c.query(
+    'SELECT promotion_id, weekday, start_minute, end_minute FROM price_promotion_windows WHERE promotion_id = ANY($1::uuid[]) ORDER BY weekday, start_minute',
+    [ids])).rows) {
+    const list = m.get(w.promotion_id) ?? [];
+    list.push({ weekday: w.weekday, startMinute: w.start_minute, endMinute: w.end_minute });
+    m.set(w.promotion_id, list);
+  }
+  return m;
+}
+const hoursText = (ws: AvailabilityWindow[]) => ws.map(w => `${w.weekday} ${w.startMinute}-${w.endMinute}`).join(';');
+
+const promotionView = (r: Record<string, any>, hours: AvailabilityWindow[] = []) => {
   const now = Date.now();
   const status = r.cancelled_at ? 'CANCELLED' : (r.ends_at as Date).getTime() <= now ? 'ENDED'
     : (r.starts_at as Date).getTime() > now ? 'SCHEDULED' : 'ACTIVE';
   return {
     id: r.id, branchId: r.branch_id, variantId: r.variant_id, amountMinor: r.amount_minor, label: r.label,
     startsAt: iso(r.starts_at), endsAt: iso(r.ends_at), cancelledAt: r.cancelled_at ? iso(r.cancelled_at) : null,
-    regularPriceMinor: r.regular_minor ?? null, status, createdAt: iso(r.created_at),
+    regularPriceMinor: r.regular_minor ?? null, status, createdAt: iso(r.created_at), hours,
+    // PRICE-007: ACTIVE means "inside the period"; with hours, charged only inside a window (branch local time).
+    ...(r.in_hours !== undefined ? { inHoursNow: r.in_hours as boolean } : {}),
   };
 };
 
@@ -266,11 +283,23 @@ export class CatalogService {
   // ---------- promotions (PRICE-002, KUI-007) ----------
   /** Not ended, or ended/cancelled in the last 30 days (history for the panel). */
   async listPromotions(p: TenantAdmin) {
-    return this.db.tx(this.ctx(p), async c => (await c.query(
-      `SELECT pp.*, bp.amount_minor AS regular_minor FROM price_promotions pp
-       LEFT JOIN branch_prices bp ON bp.tenant_id = pp.tenant_id AND bp.branch_id = pp.branch_id AND bp.variant_id = pp.variant_id
-       WHERE COALESCE(pp.cancelled_at, pp.ends_at) > now() - interval '30 days'
-       ORDER BY pp.starts_at DESC LIMIT 500`)).rows.map(promotionView));
+    return this.db.tx(this.ctx(p), async c => {
+      const rows = (await c.query(
+        `SELECT pp.*, bp.amount_minor AS regular_minor,
+           (NOT EXISTS (SELECT 1 FROM price_promotion_windows pw WHERE pw.promotion_id = pp.id)
+            OR EXISTS (
+              SELECT 1 FROM price_promotion_windows pw
+              CROSS JOIN (SELECT now() AT TIME ZONE b.timezone AS lt FROM branches b WHERE b.id = pp.branch_id) l
+              WHERE pw.promotion_id = pp.id AND pw.weekday = EXTRACT(DOW FROM l.lt)
+                AND EXTRACT(HOUR FROM l.lt) * 60 + EXTRACT(MINUTE FROM l.lt) >= pw.start_minute
+                AND EXTRACT(HOUR FROM l.lt) * 60 + EXTRACT(MINUTE FROM l.lt) < pw.end_minute)) AS in_hours
+         FROM price_promotions pp
+         LEFT JOIN branch_prices bp ON bp.tenant_id = pp.tenant_id AND bp.branch_id = pp.branch_id AND bp.variant_id = pp.variant_id
+         WHERE COALESCE(pp.cancelled_at, pp.ends_at) > now() - interval '30 days'
+         ORDER BY pp.starts_at DESC LIMIT 500`)).rows;
+      const hours = await promotionHours(c, rows.map(r => r.id));
+      return rows.map(r => promotionView(r, hours.get(r.id) ?? []));
+    });
   }
 
   /**
@@ -294,12 +323,16 @@ export class CatalogService {
         `INSERT INTO price_promotions(tenant_id, branch_id, variant_id, amount_minor, label, starts_at, ends_at, created_by_user_id)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
         [p.tenantId, b.branchId, b.variantId, b.amountMinor, b.label, b.startsAt, b.endsAt, p.userId])).rows[0];
+      for (const w of b.hours) {
+        await c.query('INSERT INTO price_promotion_windows(tenant_id, promotion_id, weekday, start_minute, end_minute) VALUES ($1,$2,$3,$4,$5)',
+          [p.tenantId, r.id, w.weekday, w.startMinute, w.endMinute]);
+      }
       await this.bump(c, b.branchId);
       await this.audit.record(c, p.tenantId, this.actor(p), 'PROMOTION_CREATED', 'price_promotion', r.id, cid, {
         branchId: b.branchId, variantId: b.variantId, amountMinor: b.amountMinor, regularMinor: base.amount_minor,
-        startsAt: b.startsAt, endsAt: b.endsAt,
+        startsAt: b.startsAt, endsAt: b.endsAt, ...(b.hours.length ? { hours: hoursText(b.hours) } : {}),
       });
-      return promotionView({ ...r, regular_minor: base.amount_minor });
+      return promotionView({ ...r, regular_minor: base.amount_minor }, b.hours);
     });
   }
 
@@ -308,12 +341,13 @@ export class CatalogService {
     return this.db.tx(this.ctx(p), async c => {
       const cur = (await c.query('SELECT * FROM price_promotions WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!cur) throw notFound();
-      if (cur.cancelled_at) return promotionView(cur);
+      const hours = (await promotionHours(c, [id])).get(id) ?? [];
+      if (cur.cancelled_at) return promotionView(cur, hours);
       if ((cur.ends_at as Date).getTime() <= Date.now()) throw new AppError('CONFLICT', 409, 'The promotion has already ended');
       const r = (await c.query('UPDATE price_promotions SET cancelled_at = now() WHERE id = $1 RETURNING *', [id])).rows[0];
       await this.bump(c, cur.branch_id);
       await this.audit.record(c, p.tenantId, this.actor(p), 'PROMOTION_CANCELLED', 'price_promotion', id, cid, { branchId: cur.branch_id, variantId: cur.variant_id });
-      return promotionView(r);
+      return promotionView(r, hours);
     });
   }
 
@@ -535,12 +569,14 @@ export class CatalogService {
       const windows = await windowsByProduct(c);
       const timezone = (await c.query('SELECT timezone FROM branches WHERE id = $1', [p.branchId])).rows[0].timezone as string;
       // PRICE-002: promotions not yet ended at this branch; terminals choose the active one for display only.
-      const promos = new Map<string, { priceMinor: number; label: string; startsAt: string; endsAt: string }[]>();
-      for (const x of (await c.query(
-        `SELECT variant_id, amount_minor, label, starts_at, ends_at FROM price_promotions
-         WHERE branch_id = $1 AND cancelled_at IS NULL AND ends_at > now() ORDER BY starts_at`, [p.branchId])).rows) {
+      const promos = new Map<string, { priceMinor: number; label: string; startsAt: string; endsAt: string; hours: AvailabilityWindow[] }[]>();
+      const promoRows = (await c.query(
+        `SELECT id, variant_id, amount_minor, label, starts_at, ends_at FROM price_promotions
+         WHERE branch_id = $1 AND cancelled_at IS NULL AND ends_at > now() ORDER BY starts_at`, [p.branchId])).rows;
+      const promoHours = await promotionHours(c, promoRows.map(x => x.id));
+      for (const x of promoRows) {
         const list = promos.get(x.variant_id) ?? [];
-        list.push({ priceMinor: x.amount_minor, label: x.label, startsAt: iso(x.starts_at), endsAt: iso(x.ends_at) });
+        list.push({ priceMinor: x.amount_minor, label: x.label, startsAt: iso(x.starts_at), endsAt: iso(x.ends_at), hours: promoHours.get(x.id) ?? [] });
         promos.set(x.variant_id, list);
       }
       const products = new Map<string, { id: string; categoryId: string; name: string; description: string; availability: AvailabilityWindow[]; featured: boolean; modifierGroups: unknown[]; quantityDiscounts: unknown[]; variants: unknown[] } & ReturnType<typeof productInfo>>();

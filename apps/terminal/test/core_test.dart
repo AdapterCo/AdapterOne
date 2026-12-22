@@ -57,6 +57,30 @@ void main() {
     expect(c.onPromotionAt(DateTime.utc(2026, 12, 21, 13, 30)), isEmpty);
   });
 
+  test('happy hour: only inside its weekly windows on the local clock; announced later the same day', () {
+    // 2026-12-21 is a Monday (API weekday 1). Local times keep the test independent of the machine's zone.
+    final period = (DateTime(2026, 12, 20), DateTime(2026, 12, 31));
+    final hh = CatalogPromotion(priceMinor: 1790, label: 'Happy hour', startsAt: period.$1, endsAt: period.$2,
+        hours: const [AvailabilityWindow(1, 17 * 60, 19 * 60)]);
+    final v = CatalogVariant(id: 'a', sku: 'A', barcode: null, name: 'A', priceMinor: 2290, available: 5, promotions: [hh]);
+    expect(v.priceAt(DateTime(2026, 12, 21, 16, 59)), 2290);
+    expect(v.priceAt(DateTime(2026, 12, 21, 17)), 1790, reason: 'start inclusive');
+    expect(v.priceAt(DateTime(2026, 12, 21, 19)), 2290, reason: 'end exclusive');
+    expect(v.priceAt(DateTime(2026, 12, 22, 18)), 2290, reason: 'Tuesday has no window');
+    expect(v.happyHourLabelAt(DateTime(2026, 12, 21, 12)), 'Happy hour 17:00–19:00: R\$ 17,90');
+    expect(v.happyHourLabelAt(DateTime(2026, 12, 21, 18)), isNull, reason: 'already active: the card shows the promo price');
+    expect(v.happyHourLabelAt(DateTime(2026, 12, 21, 20)), isNull, reason: 'over for today');
+    expect(v.happyHourLabelAt(DateTime(2026, 12, 22, 12)), isNull, reason: 'no window today');
+    final whole = CatalogPromotion(priceMinor: 1990, label: '', startsAt: period.$1, endsAt: period.$2);
+    expect(whole.activeAt(DateTime(2026, 12, 22, 3)), isTrue, reason: 'no hours = the whole period');
+    final parsed = CatalogPromotion.listFromJson([
+      {'priceMinor': 1790, 'startsAt': '2026-12-20T00:00:00.000Z', 'endsAt': '2026-12-31T00:00:00.000Z',
+       'hours': [{'weekday': 1, 'startMinute': 1020, 'endMinute': 1140}, {'weekday': 'x'}]},
+      {'priceMinor': 1990, 'startsAt': '2026-12-20T00:00:00.000Z', 'endsAt': '2026-12-31T00:00:00.000Z'},
+    ]);
+    expect(parsed.map((p) => p.hours.length), [1, 0], reason: 'malformed window skipped; old catalogs have none');
+  });
+
   test('featured and best sellers: old catalogs have none; server order kept; unknown ids skipped', () {
     final old = Catalog.fromPayload(_payload());
     expect([old.featured, old.bestSellers, old.products.single.featured], [isEmpty, isEmpty, isFalse]);

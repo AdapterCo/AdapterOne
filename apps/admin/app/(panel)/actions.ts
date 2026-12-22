@@ -276,9 +276,20 @@ export async function createPromotion(_: ActionResult | null, d: FormData) {
     const startsAt = brasilia(s(d, 'startsAt')), endsAt = brasilia(s(d, 'endsAt'));
     if (!startsAt || !endsAt) return { ok: false, message: 'Informe início e fim.' };
     if (endsAt <= startsAt) return { ok: false, message: 'O fim precisa ser depois do início.' };
+    // PRICE-007 happy hour: the same time range on each chosen weekday (loja local time). None chosen = the whole period.
+    const days = [0, 1, 2, 3, 4, 5, 6].filter(day => d.get(`hh_day_${day}`) === 'on');
+    const hours: { weekday: number; startMinute: number; endMinute: number }[] = [];
+    if (days.length) {
+      const start = parseClock(s(d, 'hh_from')), end = parseClock(s(d, 'hh_to'), true);
+      if (start === null || end === null) return { ok: false, message: 'Happy hour: informe início e fim (HH:MM).' };
+      if (end <= start) return { ok: false, message: 'Happy hour: o fim deve ser depois do início, no mesmo dia (até 00:00).' };
+      for (const day of days) hours.push({ weekday: day, startMinute: start, endMinute: end });
+    } else if (s(d, 'hh_from') || s(d, 'hh_to')) {
+      return { ok: false, message: 'Happy hour: marque os dias da semana em que o horário vale.' };
+    }
     try {
       await api('POST', '/v1/admin/promotions', {
-        branchId: s(d, 'branchId'), variantId: s(d, 'variantId'), amountMinor, label: s(d, 'label'), startsAt, endsAt,
+        branchId: s(d, 'branchId'), variantId: s(d, 'variantId'), amountMinor, label: s(d, 'label'), startsAt, endsAt, hours,
       });
     } catch (e) {
       const reason = e instanceof ApiError ? PROMOTION_REASONS.find(([re]) => re.test(e.message))?.[1] : undefined;

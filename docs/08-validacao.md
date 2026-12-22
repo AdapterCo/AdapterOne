@@ -321,3 +321,30 @@ valores do teste da API, promoção e adicionais). Typecheck e `next build` sem 
 
 **Não validado:** caixa (PDV) e app Windows; comprovante e fiscal (F7). PRICE-003 continua
 `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Happy hour: promoções por dia da semana e horário — PRICE-007 (2026-12-22)
+
+**Implementado:** migration `0014_promotion_hours.sql` (`price_promotion_windows` com RLS e FK composta, só
+SELECT/INSERT). `POST /v1/admin/promotions` aceita `hours` (janelas semanais no fuso da loja; sobrepostas, invertidas
+ou com dia inválido são recusadas); a listagem traz `hours` e `inHoursNow`. Cotação e pedido só aplicam a promoção
+dentro de uma janela, pela hora local da loja. O catálogo assinado leva as janelas. Terminal: preço promocional só
+dentro da janela e anúncio "Happy hour HH:MM–HH:MM: R$ x" antes dela. Painel: dias e horário opcionais no formulário,
+horário na lista e status "Fora do horário". Decisões na ADR 0016.
+
+**Testes automáticos:** fundação 11/11, contracts 6/6, payment-adapters 5/5, peripheral-adapters 4/4, simulador 3/3,
+API 73/73 (1 novo em `price-promotions.test.ts`: janela invertida, dia inválido e janelas sobrepostas recusadas;
+janela em outro dia não cobra; janela de hoje cobra e fica no pedido; lista com `inHoursNow` falso e verdadeiro;
+período sobreposto recusado mesmo com janelas; isolamento entre empresas; encerrar mantém as janelas na resposta).
+Terminal: `flutter analyze` sem problemas, `flutter test` 19/19 (início inclusivo, fim exclusivo, outro dia, anúncio
+antes, durante e depois, promoção sem janelas, leitura tolerante). Typecheck e `next build` sem erros.
+
+**E2E (One Manager + moto g 20, simulação, terça 22/12, 20h30):**
+- Marcar a terça sem informar o horário foi recusado com "Happy hour: informe início e fim (HH:MM)".
+- Promoção do Classic Burger a R$ 17,90 na terça das 22:00 às 23:30: o painel mostrou "Fora do horário" e o celular
+  manteve R$ 22,90 com "Happy hour 22:00–23:30: R$ 17,90" no cartão. Encerrei.
+- Nova promoção na terça e sexta das 20:00 às 24:00: o painel mostrou "Ter, Sex 20:00–24:00 · Em vigor"; o celular
+  mostrou R$ 22,90 riscado e R$ 17,90. Com Ao ponto + Bacon o servidor cobrou R$ 21,90, igual ao carrinho, e o Pix
+  simulado foi aprovado. O pedido aparece no painel como "promoção". Encerrei a promoção no fim.
+
+**Não validado:** caixa (PDV) e app Windows; comprovante e fiscal (F7). PRICE-007 continua
+`PENDENTE_VALIDACAO_COMERCIAL`.

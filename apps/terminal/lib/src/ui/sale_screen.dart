@@ -401,7 +401,8 @@ class _SaleScreenState extends State<SaleScreen> {
         // PRICE-002: shown on the device clock; the server charges what is active when the order is placed.
         final promo = v.promotionAt(now);
         // PRICE-003: one line for hours and quantity discount together, so the card keeps its height.
-        final extra = [?hours, ?p.quantityDiscountLabel].join(' · ');
+        // PRICE-007: a happy hour still to come today is announced on the same line.
+        final extra = [?hours, ?v.happyHourLabelAt(now), ?p.quantityDiscountLabel].join(' · ');
         final price = promo?.priceMinor ?? v.priceMinor;
         final name = p.variants.length > 1 ? '${p.name} · ${v.name}' : p.name;
         return Semantics(

@@ -97,6 +97,14 @@ export class OrdersService {
          SELECT pp.id, pp.amount_minor FROM price_promotions pp
          WHERE pp.tenant_id = v.tenant_id AND pp.branch_id = $1 AND pp.variant_id = v.id AND pp.cancelled_at IS NULL
            AND pp.starts_at <= now() AND pp.ends_at > now() AND pp.amount_minor < bp.amount_minor
+           -- PRICE-007 happy hour: with weekly windows, only inside one of them (branch local time).
+           AND (NOT EXISTS (SELECT 1 FROM price_promotion_windows pw WHERE pw.promotion_id = pp.id)
+                OR EXISTS (
+                  SELECT 1 FROM price_promotion_windows pw
+                  CROSS JOIN (SELECT now() AT TIME ZONE b.timezone AS lt FROM branches b WHERE b.id = $1) l
+                  WHERE pw.promotion_id = pp.id AND pw.weekday = EXTRACT(DOW FROM l.lt)
+                    AND EXTRACT(HOUR FROM l.lt) * 60 + EXTRACT(MINUTE FROM l.lt) >= pw.start_minute
+                    AND EXTRACT(HOUR FROM l.lt) * 60 + EXTRACT(MINUTE FROM l.lt) < pw.end_minute))
          ORDER BY pp.amount_minor LIMIT 1) promo ON true
        WHERE v.id = ANY($2::uuid[]) AND v.active AND $3 = ANY(pr.channels)
          AND (NOT EXISTS (SELECT 1 FROM product_availability_windows w WHERE w.product_id = pr.id)

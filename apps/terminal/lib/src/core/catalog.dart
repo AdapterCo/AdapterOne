@@ -16,14 +16,28 @@ class CatalogCategory {
 }
 
 /// PRICE-002: a promotional price for [startsAt, endsAt). Display only; the server decides what is charged.
+/// PRICE-007: with [hours] (happy hour), only inside one of those weekly windows, on the device's local clock.
 class CatalogPromotion {
-  CatalogPromotion({required this.priceMinor, required this.label, required this.startsAt, required this.endsAt});
+  CatalogPromotion({required this.priceMinor, required this.label, required this.startsAt, required this.endsAt, this.hours = const []});
   final int priceMinor;
   final String label;
   final DateTime startsAt;
   final DateTime endsAt;
 
-  bool activeAt(DateTime t) => !t.isBefore(startsAt) && t.isBefore(endsAt);
+  /// Empty = the whole period.
+  final List<AvailabilityWindow> hours;
+
+  bool inPeriodAt(DateTime t) => !t.isBefore(startsAt) && t.isBefore(endsAt);
+  bool activeAt(DateTime t) => inPeriodAt(t) && isAvailableAt(hours, t.toLocal());
+
+  /// PRICE-007: the next happy-hour window still to come today, or null.
+  AvailabilityWindow? laterTodayAt(DateTime t) {
+    if (hours.isEmpty || !t.isBefore(endsAt)) return null;
+    final local = t.toLocal(), m = minuteOfDay(local);
+    final today = hours.where((w) => w.weekday == apiWeekday(local) && w.startMinute > m).toList()
+      ..sort((a, b) => a.startMinute - b.startMinute);
+    return today.isEmpty ? null : today.first;
+  }
 
   static List<CatalogPromotion> listFromJson(Object? raw) => [
         if (raw is List)
@@ -34,6 +48,7 @@ class CatalogPromotion {
                 label: x['label'] is String ? x['label'] as String : '',
                 startsAt: DateTime.parse(x['startsAt'] as String),
                 endsAt: DateTime.parse(x['endsAt'] as String),
+                hours: AvailabilityWindow.listFromJson(x['hours']),
               ),
       ];
 }
@@ -148,6 +163,22 @@ class CatalogVariant {
   }
 
   int priceAt(DateTime t) => promotionAt(t)?.priceMinor ?? priceMinor;
+
+  /// PRICE-007: e.g. "Happy hour 17:00–19:00: R$ 17,90" when no promotion is active now but one starts later today.
+  String? happyHourLabelAt(DateTime t) {
+    if (promotionAt(t) != null) return null;
+    for (final p in [...promotions]..sort((a, b) => a.priceMinor - b.priceMinor)) {
+      if (p.priceMinor >= priceMinor) continue;
+      final w = p.laterTodayAt(t);
+      // The window must start inside the period (a period that ends before the window would never apply).
+      if (w == null) continue;
+      final local = t.toLocal();
+      final start = DateTime(local.year, local.month, local.day, w.startMinute ~/ 60, w.startMinute % 60);
+      if (!start.isBefore(p.endsAt.toLocal()) || start.add(Duration(minutes: w.endMinute - w.startMinute)).isBefore(p.startsAt.toLocal())) continue;
+      return 'Happy hour ${hhmm(w.startMinute)}–${hhmm(w.endMinute)}: ${formatBrl(p.priceMinor)}';
+    }
+    return null;
+  }
 
   /// Estimated price now, on the device clock.
   int get currentPriceMinor => priceAt(DateTime.now());
