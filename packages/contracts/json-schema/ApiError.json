@@ -29,7 +29,8 @@
         "DEVICE_REVOKED",
         "VERSION_CONFLICT",
         "SHIFT_REQUIRED",
-        "COUPON_INVALID"
+        "COUPON_INVALID",
+        "PASSWORD_CHANGE_REQUIRED"
       ]
     },
     "message": {

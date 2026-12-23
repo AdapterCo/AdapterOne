@@ -23,6 +23,10 @@ export const ROLES_KEY = 'adapter:roles';
 /** Restrict an admin route to tenant-bound sessions with one of these roles. */
 export const Roles = (...roles: MembershipRole[]) => SetMetadata(ROLES_KEY, roles);
 
+export const PASSWORD_PENDING_KEY = 'adapter:password-pending-ok';
+/** GUAUTH-007: route still reachable while the account must change its operator-issued password. */
+export const AllowPendingPasswordChange = () => SetMetadata(PASSWORD_PENDING_KEY, true);
+
 export const Principal = createParamDecorator((_: unknown, ctx: ExecutionContext) => {
   const p = ctx.switchToHttp().getRequest<{ principal?: unknown }>().principal;
   if (!p) throw new AppError('UNAUTHENTICATED', 401);

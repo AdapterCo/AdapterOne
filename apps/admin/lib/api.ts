@@ -70,6 +70,7 @@ const MESSAGES: Record<string, string> = {
   RATE_LIMITED: 'Muitas tentativas. Aguarde um pouco.',
   UNAUTHENTICATED: 'Credenciais inválidas.',
   INVALID_MFA_CODE: 'Código inválido ou já utilizado.',
+  PASSWORD_CHANGE_REQUIRED: 'Troque a senha inicial antes de continuar.',
   API_UNAVAILABLE: 'API indisponível. Tente novamente.',
 };
 export function describe(e: unknown): string {

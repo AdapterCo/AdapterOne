@@ -4,7 +4,7 @@ import type { MembershipRole } from '@adapter/contracts';
 import { sha256 } from '../common/crypto.js';
 import { AppError } from '../common/errors.js';
 import { Db } from '../db/db.js';
-import { bearer, ROLES_KEY, type AdminPrincipal, type DevicePrincipal } from './principal.js';
+import { bearer, PASSWORD_PENDING_KEY, ROLES_KEY, type AdminPrincipal, type DevicePrincipal } from './principal.js';
 
 const IDLE_MINUTES = 30;
 
@@ -19,10 +19,14 @@ export class AdminGuard implements CanActivate {
       const r = await c.query(
         `UPDATE admin_sessions SET idle_expires_at = LEAST(expires_at, now() + make_interval(mins => $2))
          WHERE token_hash = $1 AND stage = 'ACTIVE' AND revoked_at IS NULL AND expires_at > now() AND idle_expires_at > now()
-         RETURNING id, user_id, tenant_id`, [sha256(token), IDLE_MINUTES]);
-      return r.rows[0] as { id: string; user_id: string; tenant_id: string | null } | undefined;
+         RETURNING id, user_id, tenant_id, (SELECT password_must_change FROM users WHERE id = user_id) AS must_change`,
+        [sha256(token), IDLE_MINUTES]);
+      return r.rows[0] as { id: string; user_id: string; tenant_id: string | null; must_change: boolean } | undefined;
     });
     if (!session) throw new AppError('UNAUTHENTICATED', 401);
+    // GUAUTH-007: an operator-issued password only opens the password change (and session/logout/tenant).
+    if (session.must_change && !this.reflector.getAllAndOverride<boolean>(PASSWORD_PENDING_KEY, [ctx.getHandler(), ctx.getClass()]))
+      throw new AppError('PASSWORD_CHANGE_REQUIRED', 403, 'Change the initial password first');
     let role: MembershipRole | null = null;
     if (session.tenant_id) {
       role = await this.db.tx({ tenantId: session.tenant_id, userId: session.user_id }, async c => {

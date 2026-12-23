@@ -13,6 +13,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const schemas: Record<string, z.ZodType> = {
   ApiError: C.ApiError, AdminLoginRequest: C.AdminLoginRequest, AdminLoginResponse: C.AdminLoginResponse,
   AdminMfaVerifyRequest: C.AdminMfaVerifyRequest, AdminSession: C.AdminSession, SelectTenantRequest: C.SelectTenantRequest,
+  AdminPasswordChangeRequest: C.AdminPasswordChangeRequest, AdminMfaRotationStartRequest: C.AdminMfaRotationStartRequest,
+  AdminMfaRotationStart: C.AdminMfaRotationStart, AdminMfaRotationConfirmRequest: C.AdminMfaRotationConfirmRequest,
   BranchCreateRequest: C.BranchCreateRequest, Branch: C.Branch,
   EnrollmentCodeCreateRequest: C.EnrollmentCodeCreateRequest, EnrollmentCodeResponse: C.EnrollmentCodeResponse,
   DeviceEnrollRequest: C.DeviceEnrollRequest, DeviceEnrollResponse: C.DeviceEnrollResponse,
@@ -57,6 +59,9 @@ const paths = {
   '/v1/admin/auth/tenant': { post: op({ summary: 'Bind session to a tenant the user is a member of', security: 'admin', body: 'SelectTenantRequest', ok: 'AdminSession' }) },
   '/v1/admin/auth/session': { get: op({ summary: 'Current admin session', security: 'admin', ok: 'AdminSession' }) },
   '/v1/admin/auth/logout': { post: op({ summary: 'Revoke session', security: 'admin', ok: null }) },
+  '/v1/admin/auth/password': { post: op({ summary: 'Change own password; revokes the other sessions', security: 'admin', body: 'AdminPasswordChangeRequest', ok: null }) },
+  '/v1/admin/auth/mfa/rotation': { post: op({ summary: 'Start MFA rotation: new secret, pending until confirmed', security: 'admin', body: 'AdminMfaRotationStartRequest', ok: 'AdminMfaRotationStart' }) },
+  '/v1/admin/auth/mfa/rotation/confirm': { post: op({ summary: 'Confirm the new MFA secret; revokes the other sessions', security: 'admin', body: 'AdminMfaRotationConfirmRequest', ok: null }) },
   '/v1/admin/branches': { get: op({ summary: 'List branches', security: 'admin', ok: 'Branch' }), post: op({ summary: 'Create branch', security: 'admin', body: 'BranchCreateRequest', ok: 'Branch', status: '201' }) },
   '/v1/admin/devices': { get: op({ summary: 'List devices', security: 'admin', ok: 'Device' }) },
   '/v1/admin/shifts': { get: op({ summary: 'List POS shifts for operational audit', security: 'admin', ok: 'Shift' }) },

@@ -5,7 +5,7 @@
  *   node dist/src/platform/provision-cli.js --tenant "Empresa" --email dono@empresa.com.br --name "Nome"
  *
  * The initial password is generated here (or read from ADAPTER_PROVISION_PASSWORD_FILE) and printed ONCE together
- * with the otpauth URI. Nothing is written to disk. An existing e-mail is refused (no silent reuse or reset).
+ * with the otpauth URI and the bare key; the password must be changed at the first login. Nothing is written to disk. An existing e-mail is refused (no silent reuse or reset).
  */
 import { randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
@@ -36,11 +36,15 @@ try {
   const tenantId = await prov.createTenant(tenant);
   const user = await prov.createUser(email, name, password);
   await prov.addMembership(tenantId, user.id, 'OWNER');
+  // GUAUTH-007: the operator saw this password, so the owner must replace it before using the panel.
+  await prov.query('UPDATE users SET password_must_change = true WHERE id = $1', [user.id]);
   await prov.query('COMMIT');
   console.log(`Empresa criada: ${tenant} (${tenantId})`);
   console.log(`Usuário OWNER: ${email}`);
   console.log(`Senha inicial (exibida só agora): ${password}`);
   console.log(`MFA — cadastre no app autenticador (exibido só agora): ${user.otpauthUri}`);
+  console.log(`MFA — chave para digitar no app, se não usar o link (exibida só agora): ${user.totpSecret}`);
+  console.log('No primeiro acesso ao painel a troca da senha inicial é obrigatória.');
 } catch (e) {
   await prov.query('ROLLBACK').catch(() => undefined);
   fail(`Falha no provisionamento: ${(e as { code?: string }).code ?? 'erro'}`);

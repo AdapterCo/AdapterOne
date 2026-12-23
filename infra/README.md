@@ -8,7 +8,7 @@
 | `admin.Dockerfile` | Painel Next.js em modo standalone (BFF; o navegador nunca fala direto com a API). |
 | `postgres/01-roles.sh` | Cria `adapter_owner` (dono do schema) e `adapter_app` (NOBYPASSRLS) no primeiro boot. |
 | `.env.example` | Configuração não secreta da VPS; copiar para `infra/.env` (não versionado). |
-| `scripts/` | `init-secrets`, `deploy`, `update`, `rollback`, `backup`, `restore`, `verify`, `provision`. |
+| `scripts/` | `init-secrets`, `deploy`, `update`, `rollback`, `backup`, `restore`, `verify`, `provision`, `account` (recuperação de conta). |
 | `nginx/adapter-one.conf.example` | Referência dos blocos do gateway (não é instalada por script). |
 | `Caddyfile` | Só para o compose de referência. |
 

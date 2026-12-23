@@ -349,6 +349,35 @@ antes, durante e depois, promoção sem janelas, leitura tolerante). Typecheck e
 **Não validado:** caixa (PDV) e app Windows; comprovante e fiscal (F7). PRICE-007 continua
 `PENDENTE_VALIDACAO_COMERCIAL`.
 
+## Troca de senha, troca do autenticador e recuperação de conta — GUAUTH-007 (2026-12-23)
+
+**Implementado:** migration `0017_account_security.sql` (`password_must_change`, `password_changed_at`, MFA pendente
+selado com prazo). Rotas `POST /v1/admin/auth/password`, `/mfa/rotation` e `/mfa/rotation/confirm`; sessão com
+`mustChangePassword` e `passwordChangedAt`; `AdminGuard` bloqueia o resto com `PASSWORD_CHANGE_REQUIRED` enquanto a
+senha for provisória. `provision-cli` marca a troca obrigatória e mostra a chave do MFA separada; `account-cli` e
+`infra/scripts/account.sh` para recuperação de emergência. Painel: página `/password` no primeiro acesso, "Minha
+conta" com troca de senha e do autenticador com QR. Decisões na ADR 0019.
+
+**Testes automáticos:** fundação 11/11, contracts 6/6, payment-adapters 5/5, peripheral-adapters 4/4, simulador 3/3,
+API 85/85 (4 novos em `account-security.test.ts`: senha curta, atual errada (403), igual à atual e com o e-mail
+recusadas; outra sessão encerrada e senha antiga recusada; senha provisória bloqueia o painel e a troca de MFA, mas
+deixa sessão, empresa e troca; troca de MFA com código errado, segredo novo pendente, código antigo não confirma,
+confirmação, 409 depois, outra sessão encerrada, código antigo recusado no login e novo aceito; CLI com reset de senha e
+MFA, sessões encerradas, troca obrigatória, eventos, e-mail inexistente e uso incorreto; `provision-cli.test.ts`
+confere a troca obrigatória e a chave). Typecheck e `next build` sem erros.
+
+**E2E (One Manager, ambiente local, conta de teste criada pelo `provision-cli`):**
+- Depois do MFA o painel abriu "Troque a senha inicial"; abrir `/catalog` direto voltou para essa página.
+- Senha atual errada: "Senha atual incorreta."; confirmação diferente: "A confirmação não é igual à nova senha.".
+  Com os dados certos entrou no painel, e "Minha conta" mostrou a data da troca.
+- Troca do autenticador: QR e chave exibidos; código do autenticador antigo na confirmação foi recusado; código do novo
+  confirmou. Ao sair e entrar de novo, um código do cadastro antigo foi recusado e o do novo entrou no painel (o código
+  antigo testado coincidia com um já usado, então essa recusa também valeria por replay; a recusa do segredo antigo
+  está coberta no teste automático).
+
+**Não validado:** `account.sh` dentro do Docker na VPS (o CLI foi testado fora do contêiner); leitura do QR por um
+celular real. GUAUTH-007 continua `PENDENTE_VALIDACAO_COMERCIAL`.
+
 ## "Leve X, pague Y" — PRICE-006 parcial (2026-12-22)
 
 **Implementado:** migration `0016_multibuy_offers.sql` (`multibuy_offers` com RLS, FK composta e uma oferta ativa

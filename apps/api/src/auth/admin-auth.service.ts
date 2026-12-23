@@ -1,7 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { MembershipRole } from '@adapter/contracts';
 import type { Config } from '../config.js';
-import { DUMMY_PASSWORD_HASH, open, randomToken, sha256, verifyPassword, verifyTotp } from '../common/crypto.js';
+import {
+  DUMMY_PASSWORD_HASH, hashPassword, newTotpSecret, open, otpauthUri, randomToken, seal, sha256, verifyPassword, verifyTotp,
+} from '../common/crypto.js';
 import { AppError } from '../common/errors.js';
 import { RateLimiter } from '../common/rate-limit.js';
 import { CONFIG } from '../common/tokens.js';
@@ -14,6 +16,16 @@ const CHALLENGE_MINUTES = 5;
 const SESSION_HOURS = 8;
 const IDLE_MINUTES = 30;
 const MAX_MFA_ATTEMPTS = 5;
+const ROTATION_MINUTES = 10;
+/** Attempts per user for password change / MFA rotation (current password or code wrong). */
+const ACCOUNT_ATTEMPTS = 5;
+const ACCOUNT_WINDOW_MS = 15 * 60_000;
+
+type AccountError = { error: 'FORBIDDEN' | 'INVALID_MFA_CODE' | 'VALIDATION_FAILED' | 'CONFLICT'; message: string };
+
+function passwordState(u: { password_must_change: boolean; password_changed_at: Date | null }) {
+  return { mustChangePassword: u.password_must_change, passwordChangedAt: u.password_changed_at?.toISOString() ?? null };
+}
 
 @Injectable()
 export class AdminAuthService {
@@ -57,7 +69,9 @@ export class AdminAuthService {
          WHERE token_hash = $1 AND stage = 'MFA_PENDING' AND revoked_at IS NULL AND expires_at > now() FOR UPDATE`,
         [sha256(challengeToken)])).rows[0];
       if (!s) return { error: 'UNAUTHENTICATED' as const };
-      const u = (await c.query(`SELECT id, email, name, mfa_secret_enc, mfa_last_step, status FROM users WHERE id = $1 FOR UPDATE`, [s.user_id])).rows[0];
+      const u = (await c.query(
+        `SELECT id, email, name, mfa_secret_enc, mfa_last_step, status, password_must_change, password_changed_at
+         FROM users WHERE id = $1 FOR UPDATE`, [s.user_id])).rows[0];
       if (!u || u.status !== 'ACTIVE') return { error: 'UNAUTHENTICATED' as const };
       const step = verifyTotp(open(this.cfg.dataKey, u.mfa_secret_enc, `mfa:${u.id}`), code, Number(u.mfa_last_step));
       if (step === null) {
@@ -82,7 +96,7 @@ export class AdminAuthService {
         session: {
           accessToken: token, expiresAt: expiresAt.toISOString(),
           user: { id: u.id as string, email: u.email as string, name: u.name as string },
-          memberships, activeTenantId: tenantId,
+          memberships, activeTenantId: tenantId, ...passwordState(u),
         },
       };
     });
@@ -103,21 +117,113 @@ export class AdminAuthService {
         `INSERT INTO admin_sessions(token_hash, user_id, stage, tenant_id, expires_at, idle_expires_at)
          VALUES ($1, $2, 'ACTIVE', $3, $4, LEAST($4, now() + make_interval(mins => $5)))`,
         [sha256(token), p.userId, tenantId, old.expires_at, IDLE_MINUTES]);
-      const u = (await c.query('SELECT id, email, name FROM users WHERE id = $1', [p.userId])).rows[0];
-      return { accessToken: token, expiresAt: (old.expires_at as Date).toISOString(), user: u, memberships, activeTenantId: tenantId };
+      const u = (await c.query('SELECT id, email, name, password_must_change, password_changed_at FROM users WHERE id = $1', [p.userId])).rows[0];
+      return {
+        accessToken: token, expiresAt: (old.expires_at as Date).toISOString(), user: { id: u.id, email: u.email, name: u.name },
+        memberships, activeTenantId: tenantId, ...passwordState(u),
+      };
     });
   }
 
   async session(p: AdminPrincipal) {
     return this.db.tx({ userId: p.userId }, async c => {
-      const u = (await c.query('SELECT id, email, name FROM users WHERE id = $1', [p.userId])).rows[0];
+      const u = (await c.query('SELECT id, email, name, password_must_change, password_changed_at FROM users WHERE id = $1', [p.userId])).rows[0];
       const s = (await c.query('SELECT expires_at FROM admin_sessions WHERE id = $1', [p.sessionId])).rows[0];
-      return { user: u, memberships: await this.memberships(c), activeTenantId: p.tenantId, role: p.role, expiresAt: (s.expires_at as Date).toISOString() };
+      return {
+        user: { id: u.id, email: u.email, name: u.name }, memberships: await this.memberships(c), activeTenantId: p.tenantId,
+        role: p.role, expiresAt: (s.expires_at as Date).toISOString(), ...passwordState(u),
+      };
     });
   }
 
   async logout(p: AdminPrincipal) {
     await this.db.tx({}, c => c.query('UPDATE admin_sessions SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL', [p.sessionId]));
+  }
+
+  /**
+   * GUAUTH-007: own password change. Needs the current password; the new one has at least 12 characters (contract),
+   * differs from the current one and does not contain the e-mail's user part. Other sessions are revoked.
+   */
+  async changePassword(p: AdminPrincipal, currentPassword: string, newPassword: string) {
+    this.limiter.hit(`account:user:${p.userId}`, ACCOUNT_ATTEMPTS, ACCOUNT_WINDOW_MS);
+    const u = await this.db.tx({}, async c => (await c.query('SELECT email, password_hash FROM users WHERE id = $1', [p.userId])).rows[0]);
+    if (!u) throw new AppError('UNAUTHENTICATED', 401);
+    const ok = await verifyPassword(currentPassword, u.password_hash);
+    const local = String(u.email).split('@')[0]!.toLowerCase();
+    let err: AccountError | null = null;
+    if (!ok) err = { error: 'FORBIDDEN', message: 'Current password is incorrect' };
+    else if (newPassword === currentPassword) err = { error: 'VALIDATION_FAILED', message: 'New password must differ from the current one' };
+    else if (local.length >= 4 && newPassword.toLowerCase().includes(local)) err = { error: 'VALIDATION_FAILED', message: 'New password must not contain the e-mail' };
+    const hash = err ? null : await hashPassword(newPassword);
+    await this.db.tx({}, async c => {
+      if (!hash) {
+        if (!ok) await c.query(`INSERT INTO security_events(user_id, event) VALUES ($1, 'PASSWORD_CHANGE_FAILED')`, [p.userId]);
+        return;
+      }
+      await c.query(
+        `UPDATE users SET password_hash = $2, password_must_change = false, password_changed_at = now(), failed_logins = 0, locked_until = NULL
+         WHERE id = $1`, [p.userId, hash]);
+      await this.revokeOtherSessions(c, p);
+      await c.query(`INSERT INTO security_events(user_id, event) VALUES ($1, 'PASSWORD_CHANGED')`, [p.userId]);
+    });
+    if (err) throw new AppError(err.error, err.error === 'FORBIDDEN' ? 403 : 400, err.message);
+  }
+
+  /**
+   * GUAUTH-007: MFA rotation, step 1. Proves possession of the current factor (password + current code); the new
+   * secret stays pending (sealed) until a code from it is confirmed, so an abandoned rotation changes nothing.
+   */
+  async startMfaRotation(p: AdminPrincipal, currentPassword: string, code: string) {
+    this.limiter.hit(`account:user:${p.userId}`, ACCOUNT_ATTEMPTS, ACCOUNT_WINDOW_MS);
+    const pw = await this.db.tx({}, async c => (await c.query('SELECT password_hash FROM users WHERE id = $1', [p.userId])).rows[0]);
+    if (!pw) throw new AppError('UNAUTHENTICATED', 401);
+    const passwordOk = await verifyPassword(currentPassword, pw.password_hash);
+    const r = await this.db.tx({}, async c => {
+      const u = (await c.query('SELECT id, email, mfa_secret_enc, mfa_last_step FROM users WHERE id = $1 FOR UPDATE', [p.userId])).rows[0];
+      const step = passwordOk ? verifyTotp(open(this.cfg.dataKey, u.mfa_secret_enc, `mfa:${u.id}`), code, Number(u.mfa_last_step)) : null;
+      if (step === null) {
+        await c.query(`INSERT INTO security_events(user_id, event) VALUES ($1, 'MFA_ROTATION_FAILED')`, [p.userId]);
+        return passwordOk
+          ? { error: 'INVALID_MFA_CODE', message: 'Invalid code from the current authenticator' } satisfies AccountError
+          : { error: 'FORBIDDEN', message: 'Current password is incorrect' } satisfies AccountError;
+      }
+      const secret = newTotpSecret();
+      const expiresAt = (await c.query(
+        `UPDATE users SET mfa_last_step = $2, mfa_pending_enc = $3, mfa_pending_expires_at = now() + make_interval(mins => $4)
+         WHERE id = $1 RETURNING mfa_pending_expires_at`,
+        [u.id, step, seal(this.cfg.dataKey, secret, `mfa-pending:${u.id}`), ROTATION_MINUTES])).rows[0].mfa_pending_expires_at as Date;
+      await c.query(`INSERT INTO security_events(user_id, event) VALUES ($1, 'MFA_ROTATION_STARTED')`, [p.userId]);
+      return { otpauthUri: otpauthUri('Adapter One', u.email, secret), secret, expiresAt: expiresAt.toISOString() };
+    });
+    if ('error' in r) throw new AppError(r.error!, r.error === 'FORBIDDEN' ? 403 : 400, r.message);
+    return r;
+  }
+
+  /** Step 2: a code from the new authenticator replaces the factor and revokes the other sessions. */
+  async confirmMfaRotation(p: AdminPrincipal, code: string) {
+    this.limiter.hit(`account:user:${p.userId}`, ACCOUNT_ATTEMPTS, ACCOUNT_WINDOW_MS);
+    const r = await this.db.tx({}, async c => {
+      const u = (await c.query(
+        `SELECT id, mfa_pending_enc, mfa_pending_expires_at > now() AS live FROM users WHERE id = $1 FOR UPDATE`, [p.userId])).rows[0];
+      if (!u?.mfa_pending_enc || !u.live) return { error: 'CONFLICT', message: 'No MFA rotation in progress' } satisfies AccountError;
+      const secret = open(this.cfg.dataKey, u.mfa_pending_enc, `mfa-pending:${u.id}`);
+      const step = verifyTotp(secret, code, 0);
+      if (step === null) {
+        await c.query(`INSERT INTO security_events(user_id, event) VALUES ($1, 'MFA_ROTATION_FAILED')`, [p.userId]);
+        return { error: 'INVALID_MFA_CODE', message: 'Invalid code from the new authenticator' } satisfies AccountError;
+      }
+      await c.query(
+        `UPDATE users SET mfa_secret_enc = $2, mfa_last_step = $3, mfa_pending_enc = NULL, mfa_pending_expires_at = NULL WHERE id = $1`,
+        [u.id, seal(this.cfg.dataKey, secret, `mfa:${u.id}`), step]);
+      await this.revokeOtherSessions(c, p);
+      await c.query(`INSERT INTO security_events(user_id, event) VALUES ($1, 'MFA_ROTATED')`, [p.userId]);
+      return null;
+    });
+    if (r) throw new AppError(r.error, r.error === 'CONFLICT' ? 409 : 400, r.message);
+  }
+
+  private async revokeOtherSessions(c: Client, p: AdminPrincipal) {
+    await c.query('UPDATE admin_sessions SET revoked_at = now() WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL', [p.userId, p.sessionId]);
   }
 
   private async memberships(c: Client) {

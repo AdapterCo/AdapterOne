@@ -19,6 +19,8 @@ test('provision CLI: tenant + OWNER with mandatory MFA; no reuse of an e-mail', 
     assert.ok(password && password.length >= 12 && secret, stdout.replace(/(Senha inicial[^:]*: )\S+/, '$1***'));
     const s = await adminSession(a.http, 'dono@piloto.test', password, secret);
     assert.equal(s.memberships.length, 1, 'OWNER of the new tenant, after password + TOTP');
+    assert.equal((s as unknown as { mustChangePassword: boolean }).mustChangePassword, true, 'the operator saw the password: change required');
+    assert.match(stdout, /chave para digitar no app[^:]*: [A-Z2-7]{32}/);
 
     await assert.rejects(run(process.execPath, [cli, '--tenant', 'Outra', '--email', 'dono@piloto.test', '--name', 'X'], { env }), /Já existe um usuário/);
     await assert.rejects(run(process.execPath, [cli, '--tenant', 'Sem email'], { env }), /Uso:/);

@@ -50,7 +50,7 @@ export const ErrorCode = z.enum([
   'PAYMENT_BLOCKED', 'PAYMENT_METHOD_UNAVAILABLE', 'CANNOT_CANCEL', 'MFA_REQUIRED',
   'INVALID_MFA_CODE', 'TOO_MANY_ATTEMPTS', 'RATE_LIMITED', 'PAYLOAD_TOO_LARGE',
   'UNSUPPORTED_MEDIA_TYPE', 'INTERNAL_ERROR', 'OPERATOR_REQUIRED', 'NOT_PAID', 'DEVICE_REVOKED',
-    'VERSION_CONFLICT', 'SHIFT_REQUIRED', 'COUPON_INVALID',
+    'VERSION_CONFLICT', 'SHIFT_REQUIRED', 'COUPON_INVALID', 'PASSWORD_CHANGE_REQUIRED',
 ]);
 export const ApiError = z.object({
   error: ErrorCode,
@@ -82,7 +82,28 @@ export const AdminSession = z.object({
   user: z.object({ id: Uuid, email: z.string(), name: z.string() }),
   memberships: z.array(Membership),
   activeTenantId: Uuid.nullable(),
+  /** GUAUTH-007: true after an operator-issued password; only the password change is allowed until then. */
+  mustChangePassword: z.boolean(),
+  /** Null while the account still uses the password it was created with. */
+  passwordChangedAt: IsoDateTime.nullable(),
 });
+/** At least 12 characters; the server also refuses the current password and the e-mail. */
+export const AdminPasswordChangeRequest = z.strictObject({
+  currentPassword: z.string().min(1).max(256),
+  newPassword: z.string().min(12).max(128),
+});
+/** MFA rotation, step 1: current password and a code from the current authenticator. */
+export const AdminMfaRotationStartRequest = z.strictObject({
+  currentPassword: z.string().min(1).max(256),
+  code: z.string().regex(/^\d{6}$/),
+});
+/** The new secret, shown once; it only replaces the current one after a code from it is confirmed. */
+export const AdminMfaRotationStart = z.object({
+  otpauthUri: z.string(),
+  secret: z.string(),
+  expiresAt: IsoDateTime,
+});
+export const AdminMfaRotationConfirmRequest = z.strictObject({ code: z.string().regex(/^\d{6}$/) });
 export const SelectTenantRequest = z.strictObject({ tenantId: Uuid });
 
 // ---------- tenancy ----------
@@ -469,6 +490,10 @@ export type AdminLoginRequest = z.infer<typeof AdminLoginRequest>;
 export type AdminLoginResponse = z.infer<typeof AdminLoginResponse>;
 export type AdminMfaVerifyRequest = z.infer<typeof AdminMfaVerifyRequest>;
 export type AdminSession = z.infer<typeof AdminSession>;
+export type AdminPasswordChangeRequest = z.infer<typeof AdminPasswordChangeRequest>;
+export type AdminMfaRotationStartRequest = z.infer<typeof AdminMfaRotationStartRequest>;
+export type AdminMfaRotationStart = z.infer<typeof AdminMfaRotationStart>;
+export type AdminMfaRotationConfirmRequest = z.infer<typeof AdminMfaRotationConfirmRequest>;
 export type Branch = z.infer<typeof Branch>;
 export type BranchCreateRequest = z.infer<typeof BranchCreateRequest>;
 export type EnrollmentCodeCreateRequest = z.infer<typeof EnrollmentCodeCreateRequest>;

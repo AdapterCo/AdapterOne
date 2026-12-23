@@ -48,7 +48,8 @@ O `infra/docker-compose.yml` (Caddy, portas 80/443) continua no repositório com
 | `infra/scripts/rollback.sh` | Volta API e painel para a imagem anterior (o banco não volta) |
 | `infra/scripts/backup.sh`, `restore.sh` | `pg_dump -Fc` com SHA-256 e retenção; restauração com confirmação e backup de segurança |
 | `infra/scripts/verify.sh` | Validação automática (seção 6) |
-| `infra/scripts/provision.sh` | Cria a primeira empresa e o OWNER com MFA |
+| `infra/scripts/provision.sh` | Cria a primeira empresa e o OWNER com MFA (troca da senha inicial obrigatória) |
+| `infra/scripts/account.sh` | Recuperação de emergência: nova senha temporária e/ou novo MFA de uma conta do painel |
 | `infra/nginx/adapter-one.conf.example` | Referência dos blocos do gateway (não é instalada por script) |
 
 ## 3. Segredos
@@ -91,8 +92,25 @@ bash infra/scripts/deploy.sh                  # build, migrations, subida e veri
 bash infra/scripts/provision.sh --tenant "Nome da empresa" --email dono@empresa.com.br --name "Nome do responsável"
 ```
 
-O `provision.sh` mostra **uma única vez** a senha inicial e a URI `otpauth://` do MFA: registre a URI num aplicativo
-autenticador na hora e entregue a senha por canal seguro. Depois, entre em `https://one.adapterco.com.br`.
+O `provision.sh` mostra **uma única vez** a senha inicial, a URI `otpauth://` e a chave do MFA (só as letras e números,
+para digitar no aplicativo). Cadastre na hora: no Google Authenticator, **+ → Inserir chave de configuração** e cole só
+a chave; ou gere um QR no terminal com `qrencode -t ansiutf8 '<URI>'`. Nunca envie print ou texto com a senha, a URI ou
+a chave. No primeiro acesso a `https://one.adapterco.com.br` o painel exige trocar a senha inicial antes de qualquer
+outra tela. Em **Minha conta** dá para trocar a senha e o aplicativo autenticador (com QR) a qualquer momento.
+
+### Senha ou celular perdidos (recuperação de emergência)
+
+Não existe recuperação por e-mail nem pelo painel: é feita no servidor, como root, e fica em `security_events`.
+
+```bash
+cd /root/AdapterOne
+bash infra/scripts/account.sh --email dono@empresa.com.br --reset-password     # nova senha temporária
+bash infra/scripts/account.sh --email dono@empresa.com.br --reset-mfa          # novo cadastro do autenticador
+bash infra/scripts/account.sh --email dono@empresa.com.br --reset-password --reset-mfa
+```
+
+Cada reset encerra todas as sessões da conta e mostra o novo valor **uma única vez**. Depois de `--reset-password` a
+troca da senha é obrigatória no próximo acesso. Confirme a identidade de quem pediu antes de rodar.
 
 Backups diários (exemplo, 03:15 UTC), com cópia para fora da VPS feita pelo seu processo de backup:
 
