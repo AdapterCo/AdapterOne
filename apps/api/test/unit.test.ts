@@ -59,3 +59,21 @@ test('API refuses to start with a role that bypasses RLS', async () => {
   const cfg = loadConfig({ ...process.env, DATABASE_URL: db.superuserUrl, PAYMENT_PROVIDER: 'none', ADAPTER_JOBS: 'false' });
   await assert.rejects(createApp(cfg, { logger: false }), /DATABASE_ROLE_TOO_PRIVILEGED/);
 });
+
+test('deployment config: TRUST_PROXY parsing and *_FILE secrets', async () => {
+  const { parseTrustProxy, secretValue } = await import('../src/config.js');
+  assert.equal(parseTrustProxy(undefined, true), false);
+  assert.equal(parseTrustProxy('false', true), false);
+  assert.equal(parseTrustProxy('true', false), true, 'development only');
+  assert.throws(() => parseTrustProxy('true', true), /not allowed in production/);
+  assert.deepEqual(parseTrustProxy('loopback, uniquelocal ,172.18.0.0/16', true), ['loopback', 'uniquelocal', '172.18.0.0/16']);
+  assert.throws(() => parseTrustProxy('uniquelocal;rm', true), /invalid entry/);
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const file = join(mkdtempSync(join(tmpdir(), 'adapter-secret-')), 'database_url');
+  writeFileSync(file, 'postgres://u:p@adapter-one-db:5432/adapter\n');
+  assert.equal(secretValue({ DATABASE_URL_FILE: file, DATABASE_URL: 'ignored' }, 'DATABASE_URL'), 'postgres://u:p@adapter-one-db:5432/adapter');
+  assert.equal(secretValue({ DATABASE_URL: 'postgres://x' }, 'DATABASE_URL'), 'postgres://x');
+  assert.equal(secretValue({}, 'DATABASE_URL'), undefined);
+});

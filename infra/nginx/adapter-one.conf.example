@@ -1,0 +1,120 @@
+# Adapter One — REFERENCE server blocks for the shared gateway (vitdoor-gateway-1, /opt/vitdoor/gateway/).
+# This file is NOT installed by any script. The gateway is already configured: compare its Adapter One blocks with
+# this reference and, only if something differs, change them by hand, run `nginx -t`, then reload — without
+# touching the PixelVec, Adapter Seller or Vitdoor blocks. Names prefixed with adapter_one_ avoid collisions.
+#
+# TLS: Cloudflare Origin CA certificate for *.adapterco.com.br (seller.pem / seller.key). Use the SAME paths the
+# existing blocks use inside the gateway container (the paths below are placeholders). Cloudflare SSL mode must
+# be "Full (strict)". `http2 on;` needs nginx >= 1.25.1; on older versions use `listen 443 ssl http2;`.
+#
+# Real client IP: Cloudflare sends CF-Connecting-IP. It is forwarded as the single X-Forwarded-For value; the API
+# trusts it only from private Docker peers (TRUST_PROXY=uniquelocal). Restrict origin 443 to Cloudflare ranges
+# (firewall or Authenticated Origin Pulls) so the header cannot be forged by hitting the origin directly.
+
+map $http_cf_connecting_ip $adapter_one_client_ip {
+    ""      $remote_addr;
+    default $http_cf_connecting_ip;
+}
+
+# --- api-one.adapterco.com.br → API (native terminals: kiosk and PDV apps; JSON only) ---
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name api-one.adapterco.com.br;
+    ssl_certificate     /etc/nginx/ssl/seller.pem;   # same path as the existing blocks
+    ssl_certificate_key /etc/nginx/ssl/seller.key;
+
+    # Docker DNS + variable upstream: nginx starts/reloads even while the Adapter One containers are down.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $adapter_one_api http://adapter-one-api:3000;
+
+    client_max_body_size 64k;          # the API refuses bodies above 64 KB
+    location / {
+        proxy_pass $adapter_one_api;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Forwarded-For   $adapter_one_client_ip;
+        proxy_set_header X-Real-IP         $adapter_one_client_ip;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header Connection        "";
+        proxy_connect_timeout 5s;
+        proxy_read_timeout    60s;
+        proxy_buffering off;
+    }
+}
+
+# --- one.adapterco.com.br → One Manager (Next.js BFF; Server Actions check Origin against Host) ---
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name one.adapterco.com.br;
+    ssl_certificate     /etc/nginx/ssl/seller.pem;
+    ssl_certificate_key /etc/nginx/ssl/seller.key;
+
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $adapter_one_admin http://adapter-one-admin:3001;
+
+    client_max_body_size 1m;
+    location / {
+        proxy_pass $adapter_one_admin;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;      # required: Next compares Origin with Host / X-Forwarded-Host
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For   $adapter_one_client_ip;
+        proxy_set_header X-Real-IP         $adapter_one_client_ip;
+        proxy_set_header Connection        "";
+        proxy_read_timeout 60s;
+    }
+}
+
+# --- status-one.adapterco.com.br → public status: only the API readiness (ready / not ready + version) ---
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name status-one.adapterco.com.br;
+    ssl_certificate     /etc/nginx/ssl/seller.pem;
+    ssl_certificate_key /etc/nginx/ssl/seller.key;
+
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $adapter_one_api http://adapter-one-api:3000;
+
+    location = / {
+        limit_except GET HEAD { deny all; }
+        proxy_pass $adapter_one_api/health/ready;
+        proxy_set_header Host            $host;
+        proxy_set_header X-Forwarded-For $adapter_one_client_ip;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout    5s;
+        # API unreachable → still answer JSON, so external monitors see "down" instead of a gateway error page.
+        proxy_intercept_errors on;
+        error_page 502 504 = @adapter_one_down;
+    }
+    location @adapter_one_down {
+        default_type application/json;
+        return 503 '{"status":"down"}';
+    }
+    location / { return 404; }
+}
+
+# --- kiosk / pdv: reserved. The self-service kiosk and the PDV are the native Flutter app (Windows/Android), which
+# talks to api-one. There is no web client to serve yet; answer 404 until one exists (do not proxy to the API). ---
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name kiosk.adapterco.com.br pdv.adapterco.com.br;
+    ssl_certificate     /etc/nginx/ssl/seller.pem;
+    ssl_certificate_key /etc/nginx/ssl/seller.key;
+    default_type text/plain;
+    location / {
+        return 404 "Adapter One: o autoatendimento e o PDV rodam no aplicativo do terminal (Windows/Android).\n";
+    }
+}
+
+# HTTP → HTTPS (only if the gateway does not already redirect these names globally).
+server {
+    listen 80;
+    server_name one.adapterco.com.br api-one.adapterco.com.br status-one.adapterco.com.br kiosk.adapterco.com.br pdv.adapterco.com.br;
+    return 301 https://$host$request_uri;
+}

@@ -348,3 +348,24 @@ antes, durante e depois, promoção sem janelas, leitura tolerante). Typecheck e
 
 **Não validado:** caixa (PDV) e app Windows; comprovante e fiscal (F7). PRICE-007 continua
 `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Implantação na VPS atrás do gateway compartilhado — INF-001/002/005, GUDATA-001/005 parciais (2026-12-22)
+
+**Implementado:** `infra/docker-compose.gateway.yml` (sem portas no host; banco só em `adapter-one-internal`;
+API e painel na `proxy_network` com aliases `adapter-one-api`/`adapter-one-admin`; `PAYMENT_PROVIDER=none` fixo;
+`read_only`, `cap_drop: ALL`, limites de memória). API: `TRUST_PROXY` como lista de redes (`true` proibido em
+produção), segredos por `*_FILE`, `/health/live` e `/health/ready` (migration `0015_readiness_grant.sql`),
+CLI `provision-cli` para o primeiro OWNER. Painel: saída standalone e repasse do IP do cliente à API. Scripts
+`init-secrets`, `deploy`, `update`, `rollback`, `backup`, `restore`, `verify`, `provision`. Detalhes e comandos em
+`docs/11-implantacao-vps.md`; decisões na ADR 0017.
+
+**Testes executados:** API 78/78 em Node 24.24 e em Node 26 (5 novos: readiness/liveness, `TRUST_PROXY` com limite
+por IP encaminhado e com cabeçalho forjado ignorado, `*_FILE`, CLI de cadastro). Pacote `pnpm deploy --prod` em modo
+produção: provedor `none`, readiness 503 antes da migration e 200 depois, simulador recusado e ausente. Etapas dos
+Dockerfiles reproduzidas numa cópia limpa (API 39 MB, painel standalone 21 MB servindo `/login` com CSP).
+`bash -n` e `shellcheck` sem avisos nos scripts; compose analisado.
+
+**Não validado:** nada foi executado em Docker (não há Docker na máquina de desenvolvimento nem acesso à VPS).
+Montagem de segredos, permissões, volume PostgreSQL 18, gateway, domínios, backup e restauração reais e consumo de
+memória dependem de `infra/scripts/verify.sh` e de um ensaio de restauração na VPS. Os itens continuam
+`PENDENTE_VALIDACAO_COMERCIAL`.

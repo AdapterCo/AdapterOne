@@ -1,0 +1,40 @@
+# Build context = repository root. Keep secrets, local state and heavy, unused trees out of every image layer.
+.git
+**/node_modules
+**/dist
+**/dist-test
+**/.next
+**/*.tsbuildinfo
+**/coverage
+
+# Secrets and environment files (never in images)
+.secrets
+infra/secrets
+infra/.env
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.crt
+
+# Local data, backups and deployment state
+.pgdata
+data
+backups
+.deploy
+.tmp
+.adapter-one-update-backups
+**/*.dump
+**/*.sqlite*
+**/*.log
+
+# Not used by the API or the panel images
+apps/terminal
+apps/totem
+docs
+public
+src
+tests

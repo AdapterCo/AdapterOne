@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import { fileURLToPath } from 'node:url';
 
 const isDev = process.env.NODE_ENV !== 'production';
 
@@ -17,6 +18,11 @@ const csp = [
 ].join('; ');
 
 const config: NextConfig = {
+  // Container image only (infra/admin.Dockerfile sets NEXT_OUTPUT=standalone): a self-contained server with just the
+  // traced dependencies. Local `next start` keeps the default output.
+  ...(process.env.NEXT_OUTPUT === 'standalone'
+    ? { output: 'standalone' as const, outputFileTracingRoot: fileURLToPath(new URL('../..', import.meta.url)) }
+    : {}),
   poweredByHeader: false,
   reactStrictMode: true,
   async headers() {

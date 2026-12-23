@@ -1,0 +1,195 @@
+# Adapter One on the shared Hetzner VPS (Debian 12, 8 GB), behind the EXISTING Nginx gateway
+# (container vitdoor-gateway-1, config in /opt/vitdoor/gateway/, shared network proxy_network).
+#
+#   - No host ports are published. The gateway reaches the API and the panel through unique aliases on
+#     proxy_network: adapter-one-api:3000 and adapter-one-admin:3001.
+#   - PostgreSQL lives only on the private network adapter-one-internal (internal: true, no route out).
+#   - Secrets are files in infra/secrets/ (infra/scripts/init-secrets.sh), owned by the UID that reads them.
+#   - Real payment providers stay disabled: PAYMENT_PROVIDER is fixed to "none" here, not taken from .env.
+#
+# Use the scripts, not raw commands: infra/scripts/deploy.sh (see docs/11-implantacao-vps.md).
+#   docker compose -p adapter-one -f infra/docker-compose.gateway.yml --env-file infra/.env <command>
+name: adapter-one
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+x-hardening: &hardening
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+
+services:
+  db:
+    # Debian-based image: same libc/collation family as the host (Debian 12). PostgreSQL 18 keeps data under
+    # /var/lib/postgresql/18/docker, so the volume is mounted at /var/lib/postgresql (18+ layout).
+    image: postgres:18-bookworm
+    restart: unless-stopped
+    shm_size: 128mb
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_superuser_password
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=peer"
+    # Sized for a shared 8 GB host; override in infra/.env.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${DB_SHARED_BUFFERS:-256MB}
+      - -c
+      - effective_cache_size=${DB_EFFECTIVE_CACHE_SIZE:-768MB}
+      - -c
+      - max_connections=${DB_MAX_CONNECTIONS:-60}
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_wal_size=1GB
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - log_min_duration_statement=1000
+    secrets: [pg_superuser_password, pg_owner_password, pg_app_password]
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./postgres/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
+    networks:
+      internal:
+        aliases: [adapter-one-db]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d adapter -h 127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    mem_limit: ${DB_MEM_LIMIT:-768m}
+    stop_grace_period: 60s
+    logging: *logging
+
+  migrate:
+    image: adapter-one-api:${ADAPTER_ONE_TAG:?set by infra/scripts/deploy.sh}
+    command: ["node", "dist/src/db/migrate-cli.js"]
+    environment:
+      DATABASE_MIGRATION_URL_FILE: /run/secrets/database_migration_url
+    secrets: [database_migration_url]
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [internal]
+    restart: "no"
+    mem_limit: 256m
+    <<: *hardening
+
+  # Onboarding CLI (tenant + first OWNER with mandatory TOTP). Only runs on demand: infra/scripts/provision.sh.
+  provision:
+    image: adapter-one-api:${ADAPTER_ONE_TAG:?set by infra/scripts/deploy.sh}
+    profiles: [tools]
+    entrypoint: ["node", "dist/src/platform/provision-cli.js"]
+    environment:
+      DATABASE_MIGRATION_URL_FILE: /run/secrets/database_migration_url
+      ADAPTER_DATA_KEY_FILE: /run/secrets/adapter_data_key
+    secrets: [database_migration_url, adapter_data_key]
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [internal]
+    restart: "no"
+    mem_limit: 256m
+    <<: *hardening
+
+  api:
+    image: adapter-one-api:${ADAPTER_ONE_TAG:?set by infra/scripts/deploy.sh}
+    build:
+      context: ..
+      dockerfile: infra/api.Dockerfile
+    restart: unless-stopped
+    environment:
+      ADAPTER_ENV: production
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DATABASE_URL_FILE: /run/secrets/database_url
+      ADAPTER_DATA_KEY_FILE: /run/secrets/adapter_data_key
+      CATALOG_SIGNING_KEY_FILE: /run/secrets/catalog_signing_key
+      # Fixed on purpose: no real provider before homologation and written authorization. The simulator is
+      # rejected in production and is not even present in this image.
+      PAYMENT_PROVIDER: none
+      # Peers allowed to set X-Forwarded-For: the gateway (proxy_network) and the admin BFF (internal network),
+      # both on private Docker subnets. Never "true" (rejected in production).
+      TRUST_PROXY: ${TRUST_PROXY:-uniquelocal}
+      # Native terminals and the BFF panel do not need CORS; keep empty unless a browser client is added.
+      CORS_ORIGINS: ""
+      NODE_OPTIONS: --max-old-space-size=${API_HEAP_MB:-256}
+    secrets: [database_url, adapter_data_key, catalog_signing_key]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    networks:
+      internal:
+        aliases: [adapter-one-api]
+      proxy:
+        aliases: [adapter-one-api]
+    tmpfs: ["/tmp:size=16m"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: ${API_MEM_LIMIT:-384m}
+    pids_limit: 256
+    stop_grace_period: 20s
+    <<: *hardening
+
+  admin:
+    image: adapter-one-admin:${ADAPTER_ONE_TAG:?set by infra/scripts/deploy.sh}
+    build:
+      context: ..
+      dockerfile: infra/admin.Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      HOSTNAME: 0.0.0.0
+      PORT: "3001"
+      # Server-side only (BFF): the browser never sees the API origin or token.
+      ADMIN_API_URL: http://adapter-one-api:3000
+      NODE_OPTIONS: --max-old-space-size=${ADMIN_HEAP_MB:-256}
+    depends_on:
+      api: { condition: service_healthy }
+    networks:
+      internal: {}
+      proxy:
+        aliases: [adapter-one-admin]
+    tmpfs: ["/tmp:size=16m", "/app/apps/admin/.next/cache:size=64m,uid=1000,gid=1000"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3001/login"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: ${ADMIN_MEM_LIMIT:-384m}
+    pids_limit: 256
+    stop_grace_period: 20s
+    <<: *hardening
+
+networks:
+  internal:
+    name: adapter-one-internal
+    internal: true
+  proxy:
+    name: proxy_network
+    external: true
+
+volumes:
+  pgdata:
+    name: adapter-one-pgdata
+
+secrets:
+  pg_superuser_password: { file: ./secrets/pg_superuser_password }
+  pg_owner_password: { file: ./secrets/pg_owner_password }
+  pg_app_password: { file: ./secrets/pg_app_password }
+  database_url: { file: ./secrets/database_url }
+  database_migration_url: { file: ./secrets/database_migration_url }
+  adapter_data_key: { file: ./secrets/adapter_data_key }
+  catalog_signing_key: { file: ./secrets/catalog_signing_key.pem }

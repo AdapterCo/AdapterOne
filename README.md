@@ -16,7 +16,7 @@ ou PSP direto.
 | `packages/contracts` | Schemas zod → validação + `openapi.json` |
 | `packages/payment-adapters` | Máquina de estados financeira, portas de provedor, placeholders PayGo/Pix |
 | `packages/payment-simulator` | Simulador (somente dev/teste) |
-| `infra` | Docker Compose de referência, Dockerfiles, Caddy TLS (não validado — sem Docker local) |
+| `infra` | Compose da VPS atrás do gateway Nginx compartilhado, Dockerfiles, scripts de deploy/backup/restauração/validação ([docs/11-implantacao-vps.md](docs/11-implantacao-vps.md); não validado em Docker — sem Docker local) |
 | `src`, `public`, `tests` | Fundação 0.1.0 preservada (testes de comportamento de referência; não é servidor de produção) |
 | `docs`, `docs/adr` | Especificação, roadmap, validação e decisões |
 

@@ -1,2 +1,7 @@
 # Migration checksums are recorded byte-for-byte; never let Git rewrite their line endings.
 apps/api/migrations/*.sql -text
+
+# Files executed or parsed on Linux (VPS, containers): always LF.
+*.sh text eol=lf
+infra/** text eol=lf
+.dockerignore text eol=lf

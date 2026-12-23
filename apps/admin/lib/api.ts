@@ -1,4 +1,5 @@
 import 'server-only';
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getSessionToken } from './session';
 
@@ -14,9 +15,24 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Client IP as set by the gateway (single X-Forwarded-For value, or X-Real-IP). Forwarded so the API rate-limits and
+ * audits per client instead of per admin container; the API only honours it from peers listed in TRUST_PROXY.
+ */
+async function clientIp(): Promise<string | null> {
+  try {
+    const h = await headers();
+    const ip = (h.get('x-forwarded-for')?.split(',')[0] ?? h.get('x-real-ip') ?? '').trim();
+    return /^[0-9a-fA-F:.]{2,45}$/.test(ip) ? ip : null;
+  } catch {
+    return null; // outside a request (never expected for API calls)
+  }
+}
+
 export async function api<T = any>(method: string, path: string, body?: unknown, opts: { token?: string | null; anonymous?: boolean } = {}): Promise<T> {
   const token = opts.anonymous ? null : (opts.token ?? (await getSessionToken()));
   if (!opts.anonymous && !token) redirect('/login');
+  const ip = await clientIp();
   let r: Response;
   try {
     r = await fetch(API + path, {
@@ -25,6 +41,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
       headers: {
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(ip ? { 'x-forwarded-for': ip } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(15_000),

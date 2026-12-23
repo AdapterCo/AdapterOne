@@ -1,3 +1,5 @@
+# NOT FOR THE SHARED VPS: it publishes 80/443 through Caddy. Production uses infra/docker-compose.gateway.yml
+# behind the existing Nginx gateway (docs/11-implantacao-vps.md, ADR 0017).
 # Reference single-host deployment (staging/homologation). NOT validated locally: Docker is not
 # installed on the development machine. Production should prefer managed PostgreSQL with PITR backups.
 #

@@ -13,9 +13,34 @@ export interface Config {
   dataKey: Buffer;
   catalogSigningKeyPem: string;
   paymentProvider: 'simulator' | 'none';
-  trustProxy: boolean;
+  /**
+   * Which peers may set X-Forwarded-For (Fastify/proxy-addr): false, or addresses/CIDRs/named ranges
+   * ("loopback", "linklocal", "uniquelocal"). Never plain true behind a shared network: any peer could spoof the IP.
+   */
+  trustProxy: boolean | string[];
   corsOrigins: string[];
   jobs: boolean;
+}
+
+/** "false"/"" → false; "true" → true (development only); otherwise a comma list of addresses/CIDRs/ranges. */
+export function parseTrustProxy(raw: string | undefined, production: boolean): Config['trustProxy'] {
+  const v = (raw ?? '').trim();
+  if (!v || v === 'false') return false;
+  if (v === 'true') {
+    if (production) throw new Error('CONFIG: TRUST_PROXY=true is not allowed in production; list the proxy networks (e.g. uniquelocal)');
+    return true;
+  }
+  const list = v.split(',').map(s => s.trim()).filter(Boolean);
+  const ok = /^(loopback|linklocal|uniquelocal|[0-9a-fA-F:.]+(\/\d{1,3})?)$/;
+  for (const item of list) if (!ok.test(item)) throw new Error('CONFIG: TRUST_PROXY has an invalid entry');
+  return list;
+}
+
+/** Reads KEY_FILE when set (Docker secrets), else KEY. Trailing newline stripped. */
+export function secretValue(env: NodeJS.ProcessEnv, key: string): string | undefined {
+  const file = env[`${key}_FILE`];
+  if (file) return readFileSync(file, 'utf8').trim();
+  return env[key] || undefined;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -42,11 +67,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     production,
     host: env.HOST ?? '127.0.0.1',
     port: Number(env.PORT ?? 3000),
-    databaseUrl: need('DATABASE_URL'),
+    databaseUrl: secretValue(env, 'DATABASE_URL') ?? need('DATABASE_URL'),
     dataKey,
     catalogSigningKeyPem: pem,
     paymentProvider,
-    trustProxy: env.TRUST_PROXY === 'true',
+    trustProxy: parseTrustProxy(env.TRUST_PROXY, production),
     corsOrigins: (env.CORS_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean),
     jobs: env.ADAPTER_JOBS !== 'false',
   };

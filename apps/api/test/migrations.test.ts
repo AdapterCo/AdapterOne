@@ -22,6 +22,7 @@ const FROZEN: Record<string, string> = {
   '0012_modifiers.sql': '60f82ac446546cabe3f74a1472898da364fb1395a0f90cdb4301f45d565c735a',
   '0013_quantity_discounts.sql': '3793f27c8b20f71b482895aae2bbc669282a5c6d066d7c0b11f5b77b7043e445',
   '0014_promotion_hours.sql': '8e1480259832931e4441e8a268ae924694aebe9cc3310dacb385d2611b9b5852',
+  '0015_readiness_grant.sql': '81c4602e6c78e389734e4e74496dbdeb47df81972be5c1e6e03aaabf1f03e25f',
 };
 
 const dir = fileURLToPath(new URL('../../migrations/', import.meta.url));

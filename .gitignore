@@ -24,3 +24,15 @@ coverage/
 **/flutter/ephemeral/
 # Legacy Flutter path: only locked build output remains; apps/terminal is canonical
 apps/totem/
+# Local scratch (deploy bundle checks)
+.tmp/
+
+# VPS deployment: secrets, environment, backups and deploy state (never versioned)
+infra/secrets/
+infra/.env
+backups/
+.deploy/
+*.dump
+*.dump.sha256
+*.pem
+*.key
