@@ -22,6 +22,8 @@ interface PricedLine {
   modifiers: ModifierSnapshot[]; modifiersMinor: number;
   /** PRICE-003: discount on this line (out of subtotalMinor) and the tier percent; 0/null when none. */
   quantityDiscountMinor: number; quantityDiscountPercentBp: number | null;
+  /** PRICE-006: free units of this line, their value (out of subtotalMinor) and the offer; 0/0/null when none. */
+  multibuyFreeUnits: number; multibuyDiscountMinor: number; multibuyOfferId: string | null;
 }
 interface ModifierSnapshot { id: string; group: string; name: string; priceMinor: number }
 /** `note` is present only when the customer wrote one, so lines without notes keep the original fingerprint format. */
@@ -132,9 +134,11 @@ export class OrdersService {
         unitPriceMinor: unit, subtotalMinor: subtotal, note: l.note ?? null,
         regularUnitPriceMinor: r.promotion_id ? r.amount_minor + modifiersMinor : null, promotionId: r.promotion_id ?? null,
         modifiers, modifiersMinor, quantityDiscountMinor: 0, quantityDiscountPercentBp: null,
+        multibuyFreeUnits: 0, multibuyDiscountMinor: 0, multibuyOfferId: null,
       };
     });
     total -= await this.applyQuantityDiscounts(c, priced, productOf);
+    total -= await this.applyMultibuyOffers(c, priced, productOf);
     if (!Number.isSafeInteger(total) || total <= 0 || total > MAX_TOTAL_MINOR) throw new AppError('VALIDATION_FAILED', 400, 'Invalid total');
     const version = Number((await c.query('SELECT version FROM catalog_versions WHERE branch_id = $1', [branchId])).rows[0]?.version ?? 0);
     return { items: priced, totalMinor: total, currency: 'BRL' as const, catalogVersion: version };
@@ -162,6 +166,40 @@ export class OrdersService {
       if (d <= 0) continue;
       l.quantityDiscountMinor = d; l.quantityDiscountPercentBp = tier.percent_bp;
       off += d;
+    }
+    return off;
+  }
+
+  /**
+   * PRICE-006: per product with an active "leve X, pague Y" offer, the units of its lines that are not under a
+   * promotion are counted; every X of them gives X - Y free units. The free units are the cheapest by base unit price
+   * (without options; ties by line order), so the customer never gets a more expensive unit than the ones paid and
+   * the options stay charged. An offer never coexists with quantity tiers on the same product (refused at creation),
+   * and the two are skipped against each other here as well. Returns the total off.
+   */
+  private async applyMultibuyOffers(c: Client, priced: PricedLine[], productOf: Map<string, string>) {
+    const products = [...new Set(priced.map(l => productOf.get(l.variantId)!))];
+    const offers = (await c.query(
+      'SELECT id, product_id, buy_quantity, pay_quantity FROM multibuy_offers WHERE active AND product_id = ANY($1::uuid[])',
+      [products])).rows;
+    let off = 0;
+    for (const o of offers) {
+      const lines = priced
+        .map((l, i) => ({ l, i }))
+        .filter(x => productOf.get(x.l.variantId) === o.product_id && !x.l.promotionId && x.l.quantityDiscountMinor === 0);
+      const units = lines.reduce((n, x) => n + x.l.quantity, 0);
+      let free = Math.floor(units / o.buy_quantity) * (o.buy_quantity - o.pay_quantity);
+      if (free <= 0) continue;
+      lines.sort((a, b) => (a.l.unitPriceMinor - a.l.modifiersMinor) - (b.l.unitPriceMinor - b.l.modifiersMinor) || a.i - b.i);
+      for (const { l } of lines) {
+        if (free <= 0) break;
+        const n = Math.min(free, l.quantity);
+        const d = n * (l.unitPriceMinor - l.modifiersMinor);
+        free -= n;
+        if (d <= 0) continue;
+        l.multibuyFreeUnits = n; l.multibuyDiscountMinor = d; l.multibuyOfferId = o.id;
+        off += d;
+      }
     }
     return off;
   }
@@ -279,10 +317,11 @@ export class OrdersService {
           let lineNo = 0;
           for (const l of q.items) {
             await c.query(
-              `INSERT INTO order_items(tenant_id, order_id, line_no, variant_id, sku, name, quantity, unit_price_minor, subtotal_minor, note, regular_unit_price_minor, promotion_id, modifiers, modifiers_minor, quantity_discount_minor, quantity_discount_bp)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+              `INSERT INTO order_items(tenant_id, order_id, line_no, variant_id, sku, name, quantity, unit_price_minor, subtotal_minor, note, regular_unit_price_minor, promotion_id, modifiers, modifiers_minor, quantity_discount_minor, quantity_discount_bp, multibuy_offer_id, multibuy_free_units, multibuy_discount_minor)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
               [p.tenantId, o.id, ++lineNo, l.variantId, l.sku, l.name, l.quantity, l.unitPriceMinor, l.subtotalMinor, l.note, l.regularUnitPriceMinor, l.promotionId,
-                JSON.stringify(l.modifiers), l.modifiersMinor, l.quantityDiscountMinor, l.quantityDiscountPercentBp]);
+                JSON.stringify(l.modifiers), l.modifiersMinor, l.quantityDiscountMinor, l.quantityDiscountPercentBp,
+                l.multibuyOfferId, l.multibuyFreeUnits, l.multibuyDiscountMinor]);
             await c.query(
               `INSERT INTO stock_movements(tenant_id, branch_id, variant_id, kind, quantity, order_id, actor_type, actor_id)
                VALUES ($1,$2,$3,'RESERVE',$4,$5,'DEVICE',$6)`, [p.tenantId, p.branchId, l.variantId, l.quantity, o.id, p.deviceId]);
@@ -324,7 +363,7 @@ export class OrdersService {
       id: o.id, branchId: o.branch_id, deviceId: o.device_id, channel: o.channel, status: o.status,
       serviceNumber: o.service_number, businessDate: o.business_date, subtotalMinor: o.subtotal_minor, discountMinor: o.discount_minor,
       couponCode: o.coupon_code, totalMinor: o.total_minor, currency: 'BRL',
-      items: items.map(i => ({ variantId: i.variant_id, sku: i.sku, name: i.name, quantity: i.quantity, unitPriceMinor: i.unit_price_minor, subtotalMinor: i.subtotal_minor, note: i.note, regularUnitPriceMinor: i.regular_unit_price_minor, modifiers: i.modifiers ?? [], quantityDiscountMinor: i.quantity_discount_minor ?? 0, quantityDiscountPercentBp: i.quantity_discount_bp ?? null })),
+      items: items.map(i => ({ variantId: i.variant_id, sku: i.sku, name: i.name, quantity: i.quantity, unitPriceMinor: i.unit_price_minor, subtotalMinor: i.subtotal_minor, note: i.note, regularUnitPriceMinor: i.regular_unit_price_minor, modifiers: i.modifiers ?? [], quantityDiscountMinor: i.quantity_discount_minor ?? 0, quantityDiscountPercentBp: i.quantity_discount_bp ?? null, multibuyFreeUnits: i.multibuy_free_units ?? 0, multibuyDiscountMinor: i.multibuy_discount_minor ?? 0 })),
       fulfillment: o.fulfillment, note: o.note,
       payments: payments.map(paymentView), acknowledged: !!o.acknowledged_at,
       createdAt: (o.created_at as Date).toISOString(), updatedAt: (o.updated_at as Date).toISOString(),

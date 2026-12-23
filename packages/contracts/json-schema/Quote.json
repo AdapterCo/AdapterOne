@@ -97,6 +97,16 @@
                 "type": "null"
               }
             ]
+          },
+          "multibuyFreeUnits": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "multibuyDiscountMinor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000
           }
         },
         "required": [
@@ -110,7 +120,9 @@
           "regularUnitPriceMinor",
           "modifiers",
           "quantityDiscountMinor",
-          "quantityDiscountPercentBp"
+          "quantityDiscountPercentBp",
+          "multibuyFreeUnits",
+          "multibuyDiscountMinor"
         ]
       }
     },

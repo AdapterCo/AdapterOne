@@ -8,7 +8,7 @@ import type { DevicePrincipal, TenantAdmin } from '../auth/principal.js';
 import { AppError, notFound } from '../common/errors.js';
 import { Db, isCheckViolation, isUniqueViolation, type Client } from '../db/db.js';
 import { CatalogSigner } from './catalog-signer.js';
-import type { ModifierCreateRequest, ModifierGroupCreateRequest, PriceChangeCreateRequest, QuantityDiscountCreateRequest } from '@adapter/contracts';
+import type { ModifierCreateRequest, ModifierGroupCreateRequest, MultibuyOfferCreateRequest, PriceChangeCreateRequest, QuantityDiscountCreateRequest } from '@adapter/contracts';
 import { applyDuePriceChanges } from './price-changes.js';
 
 /** KSEL-007: API field ↔ products column. Order matters only for SQL parameter lists. */
@@ -104,6 +104,15 @@ async function activeModifierGroups(c: Client) {
     if (!g) { g = { id: r.id, name: r.name, minSelect: r.min_select, maxSelect: r.max_select, options: [] }; list.push(g); }
     if (g.options.length < 30) g.options.push({ id: r.mid, name: r.mname, priceMinor: r.price_minor });
     out.set(r.product_id, list);
+  }
+  return out;
+}
+
+/** PRICE-006: the active "leve X, pague Y" offer per product (at most one). */
+async function activeMultibuyOffers(c: Client) {
+  const out = new Map<string, { buyQuantity: number; payQuantity: number }>();
+  for (const r of (await c.query('SELECT product_id, buy_quantity, pay_quantity FROM multibuy_offers WHERE active')).rows) {
+    out.set(r.product_id, { buyQuantity: r.buy_quantity, payQuantity: r.pay_quantity });
   }
   return out;
 }
@@ -433,6 +442,9 @@ export class CatalogService {
   async createQuantityDiscount(p: TenantAdmin, b: QuantityDiscountCreateRequest, cid: string) {
     return this.db.tx(this.ctx(p), async c => {
       if (!(await c.query('SELECT 1 FROM products WHERE id = $1 FOR UPDATE', [b.productId])).rowCount) throw notFound();
+      if ((await c.query('SELECT 1 FROM multibuy_offers WHERE product_id = $1 AND active', [b.productId])).rowCount) {
+        throw new AppError('CONFLICT', 409, 'This product has an active "buy X, pay Y" offer; disable it first');
+      }
       const tiers = (await c.query('SELECT min_quantity, percent_bp FROM quantity_discounts WHERE product_id = $1 AND active', [b.productId])).rows;
       if (tiers.some(t => t.min_quantity === b.minQuantity)) throw new AppError('CONFLICT', 409, 'This product already has a tier for that quantity');
       if (tiers.length >= 5) throw new AppError('VALIDATION_FAILED', 400, 'A product has at most 5 active tiers');
@@ -445,6 +457,53 @@ export class CatalogService {
       await this.bump(c);
       await this.audit.record(c, p.tenantId, this.actor(p), 'QUANTITY_DISCOUNT_CREATED', 'quantity_discount', r.id, cid, { minQuantity: b.minQuantity, percentBp: b.percentBp });
       return { id: r.id as string, minQuantity: b.minQuantity, percentBp: b.percentBp, active: true, createdAt: (r.created_at as Date).toISOString() };
+    });
+  }
+
+  // ---------- "leve X, pague Y" (PRICE-006) ----------
+  async listMultibuyOffers(p: TenantAdmin, productId: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      if (!(await c.query('SELECT 1 FROM products WHERE id = $1', [productId])).rowCount) throw notFound();
+      return (await c.query('SELECT * FROM multibuy_offers WHERE product_id = $1 ORDER BY active DESC, created_at DESC', [productId])).rows
+        .map(r => ({ id: r.id, buyQuantity: r.buy_quantity, payQuantity: r.pay_quantity, active: r.active, createdAt: (r.created_at as Date).toISOString() }));
+    });
+  }
+
+  /**
+   * One active offer per product, never together with quantity tiers. The product row is locked (as for tiers), so a
+   * concurrent tier or offer creation cannot slip past these checks; the partial unique index is the last line.
+   */
+  async createMultibuyOffer(p: TenantAdmin, b: MultibuyOfferCreateRequest, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      if (!(await c.query('SELECT 1 FROM products WHERE id = $1 FOR UPDATE', [b.productId])).rowCount) throw notFound();
+      if ((await c.query('SELECT 1 FROM quantity_discounts WHERE product_id = $1 AND active', [b.productId])).rowCount) {
+        throw new AppError('CONFLICT', 409, 'This product has active quantity discount tiers; disable them first');
+      }
+      if ((await c.query('SELECT 1 FROM multibuy_offers WHERE product_id = $1 AND active', [b.productId])).rowCount) {
+        throw new AppError('CONFLICT', 409, 'This product already has an active offer');
+      }
+      let r;
+      try {
+        r = (await c.query(
+          'INSERT INTO multibuy_offers(tenant_id, product_id, buy_quantity, pay_quantity) VALUES ($1,$2,$3,$4) RETURNING id, created_at',
+          [p.tenantId, b.productId, b.buyQuantity, b.payQuantity])).rows[0];
+      } catch (e) {
+        if (isUniqueViolation(e, 'multibuy_offers_active_ux')) throw new AppError('CONFLICT', 409, 'This product already has an active offer');
+        throw e;
+      }
+      await this.bump(c);
+      await this.audit.record(c, p.tenantId, this.actor(p), 'MULTIBUY_OFFER_CREATED', 'multibuy_offer', r.id, cid, { buyQuantity: b.buyQuantity, payQuantity: b.payQuantity });
+      return { id: r.id as string, buyQuantity: b.buyQuantity, payQuantity: b.payQuantity, active: true, createdAt: (r.created_at as Date).toISOString() };
+    });
+  }
+
+  async disableMultibuyOffer(p: TenantAdmin, id: string, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      const r = (await c.query('UPDATE multibuy_offers SET active = false WHERE id = $1 AND active RETURNING buy_quantity, pay_quantity', [id])).rows[0];
+      if (!r) throw notFound();
+      await this.bump(c);
+      await this.audit.record(c, p.tenantId, this.actor(p), 'MULTIBUY_OFFER_DISABLED', 'multibuy_offer', id, cid, { buyQuantity: r.buy_quantity, payQuantity: r.pay_quantity });
+      return { id, active: false };
     });
   }
 
@@ -579,15 +638,16 @@ export class CatalogService {
         list.push({ priceMinor: x.amount_minor, label: x.label, startsAt: iso(x.starts_at), endsAt: iso(x.ends_at), hours: promoHours.get(x.id) ?? [] });
         promos.set(x.variant_id, list);
       }
-      const products = new Map<string, { id: string; categoryId: string; name: string; description: string; availability: AvailabilityWindow[]; featured: boolean; modifierGroups: unknown[]; quantityDiscounts: unknown[]; variants: unknown[] } & ReturnType<typeof productInfo>>();
+      const products = new Map<string, { id: string; categoryId: string; name: string; description: string; availability: AvailabilityWindow[]; featured: boolean; modifierGroups: unknown[]; quantityDiscounts: unknown[]; multibuy: { buyQuantity: number; payQuantity: number } | null; variants: unknown[] } & ReturnType<typeof productInfo>>();
       const modGroups = await activeModifierGroups(c);
       const qtyDiscounts = await activeQuantityDiscounts(c);
+      const multibuy = await activeMultibuyOffers(c);
       for (const r of rows) {
         let pr = products.get(r.product_id);
         if (!pr) {
           pr = { id: r.product_id, categoryId: r.category_id, name: r.product_name, description: r.description, ...productInfo(r), availability: windows.get(r.product_id) ?? [], featured: r.featured,
             modifierGroups: (modGroups.get(r.product_id) ?? []).slice(0, 10),
-            quantityDiscounts: (qtyDiscounts.get(r.product_id) ?? []).slice(0, 5), variants: [] };
+            quantityDiscounts: (qtyDiscounts.get(r.product_id) ?? []).slice(0, 5), multibuy: multibuy.get(r.product_id) ?? null, variants: [] };
           products.set(r.product_id, pr);
         }
         pr.variants.push({

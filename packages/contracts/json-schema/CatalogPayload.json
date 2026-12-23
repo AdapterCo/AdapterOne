@@ -391,6 +391,32 @@
               ]
             }
           },
+          "multibuy": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "buyQuantity": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "payQuantity": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "buyQuantity",
+                  "payQuantity"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "variants": {
             "type": "array",
             "items": {
@@ -512,6 +538,7 @@
           "featured",
           "modifierGroups",
           "quantityDiscounts",
+          "multibuy",
           "variants"
         ]
       }

@@ -402,7 +402,8 @@ class _SaleScreenState extends State<SaleScreen> {
         final promo = v.promotionAt(now);
         // PRICE-003: one line for hours and quantity discount together, so the card keeps its height.
         // PRICE-007: a happy hour still to come today is announced on the same line.
-        final extra = [?hours, ?v.happyHourLabelAt(now), ?p.quantityDiscountLabel].join(' · ');
+        // PRICE-006: "Leve 3, pague 2" on the same line.
+        final extra = [?hours, ?v.happyHourLabelAt(now), ?p.quantityDiscountLabel, ?p.multibuy?.label].join(' · ');
         final price = promo?.priceMinor ?? v.priceMinor;
         final name = p.variants.length > 1 ? '${p.name} · ${v.name}' : p.name;
         return Semantics(
@@ -496,6 +497,9 @@ class _SaleScreenState extends State<SaleScreen> {
                     Text(formatBrl(l.subtotalMinor), style: const TextStyle(color: Brand.ink600)),
                     if (cart.quantityTierOf(l) case final t?)
                       Text('Leve mais, pague menos: -${formatBrl(cart.quantityDiscountMinorOf(l))} (${formatPercentBp(t.percentBp)})',
+                          style: const TextStyle(color: Brand.forest700, fontWeight: FontWeight.w600)),
+                    if (cart.multibuyByLine()[l] case final m?)
+                      Text('${l.variant.multibuy!.label}: ${m.freeUnits} grátis -${formatBrl(m.discountMinor)}',
                           style: const TextStyle(color: Brand.forest700, fontWeight: FontWeight.w600)),
                   ]),
                 ),

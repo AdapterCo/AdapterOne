@@ -71,8 +71,39 @@ class Cart {
   }
 
   int get count => lines.fold(0, (s, l) => s + l.quantity);
-  /// Estimate after quantity discounts (PRICE-003), before the coupon.
-  int get estimatedTotalMinor => lines.fold(0, (s, l) => s + l.subtotalMinor - quantityDiscountMinorOf(l));
+  /// Estimate after quantity discounts (PRICE-003) and free units (PRICE-006), before the coupon.
+  int get estimatedTotalMinor {
+    final free = multibuyByLine();
+    return lines.fold(0, (s, l) => s + l.subtotalMinor - quantityDiscountMinorOf(l) - (free[l]?.discountMinor ?? 0));
+  }
+
+  /// PRICE-006, same rule as the server: per product with an offer, the units of lines not under a promotion add up;
+  /// every buyQuantity of them gives buyQuantity - payQuantity free units, taken from the cheapest base prices
+  /// (options stay charged; ties by line order). Lines with a quantity tier are skipped (the two never coexist).
+  Map<CartLine, ({int freeUnits, int discountMinor})> multibuyByLine() {
+    final out = <CartLine, ({int freeUnits, int discountMinor})>{};
+    final now = DateTime.now();
+    final groups = <String, List<(int, CartLine)>>{};
+    for (var i = 0; i < lines.length; i++) {
+      final l = lines[i];
+      if (l.variant.multibuy == null || l.variant.promotionAt(now) != null || quantityDiscountMinorOf(l) > 0) continue;
+      final key = l.variant.productId.isEmpty ? l.variant.id : l.variant.productId;
+      (groups[key] ??= []).add((i, l));
+    }
+    for (final g in groups.values) {
+      final offer = g.first.$2.variant.multibuy!;
+      final units = g.fold(0, (s, x) => s + x.$2.quantity);
+      var free = (units ~/ offer.buyQuantity) * (offer.buyQuantity - offer.payQuantity);
+      g.sort((a, b) => a.$2.variant.priceMinor != b.$2.variant.priceMinor ? a.$2.variant.priceMinor - b.$2.variant.priceMinor : a.$1 - b.$1);
+      for (final (_, l) in g) {
+        if (free <= 0) break;
+        final n = free < l.quantity ? free : l.quantity;
+        free -= n;
+        out[l] = (freeUnits: n, discountMinor: n * l.variant.priceMinor);
+      }
+    }
+    return out;
+  }
 
   /// PRICE-003, same rule as the server: the highest tier reached by all units of the product in the cart, on the
   /// base price (options excluded) of lines not under a promotion, rounded down per line. Estimate only.

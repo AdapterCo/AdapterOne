@@ -1797,6 +1797,32 @@
                     ]
                   }
                 },
+                "multibuy": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "buyQuantity": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "payQuantity": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "buyQuantity",
+                        "payQuantity"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "variants": {
                   "type": "array",
                   "items": {
@@ -1918,6 +1944,7 @@
                 "featured",
                 "modifierGroups",
                 "quantityDiscounts",
+                "multibuy",
                 "variants"
               ]
             }
@@ -2652,6 +2679,16 @@
                       "type": "null"
                     }
                   ]
+                },
+                "multibuyFreeUnits": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "multibuyDiscountMinor": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000000
                 }
               },
               "required": [
@@ -2665,7 +2702,9 @@
                 "regularUnitPriceMinor",
                 "modifiers",
                 "quantityDiscountMinor",
-                "quantityDiscountPercentBp"
+                "quantityDiscountPercentBp",
+                "multibuyFreeUnits",
+                "multibuyDiscountMinor"
               ]
             }
           },
@@ -2983,6 +3022,16 @@
                       "type": "null"
                     }
                   ]
+                },
+                "multibuyFreeUnits": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "multibuyDiscountMinor": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000000
                 }
               },
               "required": [
@@ -2996,7 +3045,9 @@
                 "regularUnitPriceMinor",
                 "modifiers",
                 "quantityDiscountMinor",
-                "quantityDiscountPercentBp"
+                "quantityDiscountPercentBp",
+                "multibuyFreeUnits",
+                "multibuyDiscountMinor"
               ]
             }
           },

@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { api } from '@/lib/api';
 import { ALLERGENS, NUTRIENTS, WEEKDAYS, clock, decigrams, money, percent } from '@/lib/format';
-import { createModifier, createModifierGroup, createQuantityDiscount, disableQuantityDiscount, setModifierActive, updateProductAvailability, updateProductInfo } from '../../actions';
+import { createModifier, createModifierGroup, createMultibuyOffer, createQuantityDiscount, disableMultibuyOffer, disableQuantityDiscount, setModifierActive, updateProductAvailability, updateProductInfo } from '../../actions';
 
 const groupRule = (min: number, max: number) =>
   min === 1 && max === 1 ? 'escolha única obrigatória' : min === 0 ? `opcional, até ${max}` : min === max ? `escolha ${min}` : `escolha de ${min} a ${max}`;
@@ -14,12 +14,14 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
   const products = await api<any[]>('GET', '/v1/admin/products');
   const p = products.find(x => x.id === id);
   if (!p) notFound();
-  const [branches, modifiers, tiers] = await Promise.all([
+  const [branches, modifiers, tiers, offers] = await Promise.all([
     api<any[]>('GET', '/v1/admin/branches'),
     api<any[]>('GET', `/v1/admin/products/${encodeURIComponent(id)}/modifiers`),
     api<any[]>('GET', `/v1/admin/products/${encodeURIComponent(id)}/quantity-discounts`),
+    api<any[]>('GET', `/v1/admin/products/${encodeURIComponent(id)}/multibuy-offers`),
   ]);
   const activeTiers = tiers.filter(t => t.active);
+  const activeOffer = offers.find(o => o.active);
   const zones = [...new Set(branches.map(b => b.timezone as string))];
   const byDay = new Map<number, { startMinute: number; endMinute: number }[]>();
   for (const w of p.availability) byDay.set(w.weekday, [...(byDay.get(w.weekday) ?? []), w]);
@@ -150,7 +152,8 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
             </tbody>
           </table>
         ) : <p className="note">Sem desconto por quantidade.</p>}
-        {activeTiers.length < 5 && (
+        {activeOffer && <p className="note">Este produto tem a oferta "leve {activeOffer.buyQuantity}, pague {activeOffer.payQuantity}"; desative-a para usar faixas.</p>}
+        {activeTiers.length < 5 && !activeOffer && (
           <ActionForm action={createQuantityDiscount} className="">
             <input type="hidden" name="productId" value={p.id} />
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 10 }}>
@@ -163,6 +166,40 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
           </ActionForm>
         )}
         <p className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>Até 5 faixas, de 2 a 99 unidades e até 90%. Uma quantidade maior precisa de um desconto maior.</p>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <h2>Leve X, pague Y</h2>
+        <p className="muted" style={{ fontSize: 13 }}>
+          A cada X unidades do produto no pedido (somando as variações), X − Y saem de graça; as grátis são sempre as de menor
+          preço, e os adicionais continuam cobrados. Itens em promoção não entram na conta. Não se combina com desconto por
+          quantidade no mesmo produto. Cupons são aplicados depois. O servidor calcula; o terminal só exibe.
+        </p>
+        {activeOffer ? (
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <b>Leve {activeOffer.buyQuantity}, pague {activeOffer.payQuantity}</b>
+            <span className="muted" style={{ fontSize: 12.5 }}>desde {new Date(activeOffer.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}</span>
+            <ActionForm action={disableMultibuyOffer} className="">
+              <input type="hidden" name="id" value={activeOffer.id} />
+              <input type="hidden" name="productId" value={p.id} />
+              <Submit className="danger">Desativar</Submit>
+            </ActionForm>
+          </div>
+        ) : activeTiers.length > 0 ? (
+          <p className="note">Este produto tem desconto por quantidade ativo; desative as faixas para criar esta oferta.</p>
+        ) : (
+          <ActionForm action={createMultibuyOffer} className="">
+            <input type="hidden" name="productId" value={p.id} />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+              <div className="field" style={{ margin: 0, width: 120 }}><label htmlFor="mb-buy">Leve (unidades)</label>
+                <input id="mb-buy" name="buyQuantity" type="number" min={2} max={20} placeholder="3" required /></div>
+              <div className="field" style={{ margin: 0, width: 120 }}><label htmlFor="mb-pay">Pague (unidades)</label>
+                <input id="mb-pay" name="payQuantity" type="number" min={1} max={19} placeholder="2" required /></div>
+              <Submit>Criar oferta</Submit>
+            </div>
+          </ActionForm>
+        )}
+        <p className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>De 2 a 20 unidades; uma oferta ativa por produto.</p>
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>

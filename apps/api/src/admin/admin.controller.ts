@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import {
   BranchCreateRequest, CategoryUpsert, CouponCreateRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
-  ModifierCreateRequest, ModifierGroupCreateRequest, QuantityDiscountCreateRequest, PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
+  ModifierCreateRequest, ModifierGroupCreateRequest, MultibuyOfferCreateRequest, QuantityDiscountCreateRequest, PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import type { FastifyRequest } from 'fastify';
 import { AuditService } from '../audit/audit.service.js';
@@ -161,6 +161,21 @@ export class AdminController {
   @Post('quantity-discounts') @Roles('OWNER', 'MANAGER')
   createQuantityDiscount(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
     return this.catalog.createQuantityDiscount(p, parse(QuantityDiscountCreateRequest, b), String(r.id));
+  }
+
+  @Get('products/:id/multibuy-offers') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  listMultibuyOffers(@Principal() p: TenantAdmin, @Param('id') id: string) {
+    return this.catalog.listMultibuyOffers(p, uuidParam(id));
+  }
+
+  @Post('multibuy-offers') @Roles('OWNER', 'MANAGER')
+  createMultibuyOffer(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.catalog.createMultibuyOffer(p, parse(MultibuyOfferCreateRequest, b), String(r.id));
+  }
+
+  @Post('multibuy-offers/:id/disable') @HttpCode(200) @Roles('OWNER', 'MANAGER')
+  disableMultibuyOffer(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
+    return this.catalog.disableMultibuyOffer(p, uuidParam(id), String(r.id));
   }
 
   @Post('quantity-discounts/:id/disable') @HttpCode(200) @Roles('OWNER', 'MANAGER')

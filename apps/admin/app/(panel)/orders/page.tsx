@@ -49,6 +49,11 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                           desconto por quantidade −{money(i.quantityDiscountMinor)} ({percent(i.quantityDiscountPercentBp)})
                         </div>
                       )}
+                      {i.multibuyDiscountMinor > 0 && (
+                        <div style={{ fontSize: 12, marginLeft: 18, color: 'var(--forest-700)' }}>
+                          leve e pague: {i.multibuyFreeUnits} grátis −{money(i.multibuyDiscountMinor)}
+                        </div>
+                      )}
                       {i.note && <div className="muted" style={{ fontSize: 12, fontStyle: 'italic', marginLeft: 18 }}>“{i.note}”</div>}
                     </div>
                   ))}

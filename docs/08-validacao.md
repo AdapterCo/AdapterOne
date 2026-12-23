@@ -349,6 +349,31 @@ antes, durante e depois, promoção sem janelas, leitura tolerante). Typecheck e
 **Não validado:** caixa (PDV) e app Windows; comprovante e fiscal (F7). PRICE-007 continua
 `PENDENTE_VALIDACAO_COMERCIAL`.
 
+## "Leve X, pague Y" — PRICE-006 parcial (2026-12-22)
+
+**Implementado:** migration `0016_multibuy_offers.sql` (`multibuy_offers` com RLS, FK composta e uma oferta ativa
+por produto; colunas de snapshot em `order_items` com CHECK). Rotas `GET /v1/admin/products/:id/multibuy-offers`,
+`POST /v1/admin/multibuy-offers` e `POST /v1/admin/multibuy-offers/:id/disable`, com auditoria. Exclusiva com o
+desconto por quantidade no mesmo produto. Cotação e pedido: a cada X unidades elegíveis, X − Y grátis, as de menor
+preço base; adicionais cobrados; linhas em promoção fora da conta; cupom depois. Catálogo assinado com `multibuy`.
+Terminal: selo "Leve 3, pague 2" no cartão e estimativa no carrinho. Painel: seção na página do produto e unidades
+grátis na lista de pedidos. Decisões na ADR 0018.
+
+**Testes automáticos:** fundação 11/11, contracts 6/6, payment-adapters 5/5, peripheral-adapters 4/4, simulador 3/3,
+API 81/81 (3 novos em `multibuy-offers.test.ts`: validação; três criações simultâneas → 201/409/409; exclusão mútua
+com faixas nos dois sentidos; isolamento entre empresas; campo no catálogo assinado; auditoria; 3 e 6 unidades com
+duas variações, grátis as mais baratas, total 13160; snapshot mantido após desativar; linhas em promoção fora da conta;
+adicional cobrado na unidade grátis; cupom sobre o subtotal líquido). Terminal: `flutter analyze` sem problemas,
+`flutter test` 20/20 (leitura tolerante, 3 e 7 unidades, promoção fora, adicional cobrado). Typecheck e `next build`
+sem erros.
+
+**E2E (One Manager, ambiente local):** na Chicken Crispy, que tem faixas, o painel mostra o aviso e não oferece o
+formulário. No Refrigerante, "leve 3, pague 3" foi recusado com mensagem em português; "leve 3, pague 2" foi criado,
+e o formulário de faixas do produto foi trocado pelo aviso da oferta.
+
+**Não validado:** a venda no moto g 20 (o aparelho estava bloqueado; o APK com a mudança foi instalado), caixa (PDV) e
+app Windows; comprovante e fiscal (F7); combos promocionais. PRICE-006 continua `PENDENTE_VALIDACAO_COMERCIAL`.
+
 ## Implantação na VPS atrás do gateway compartilhado — INF-001/002/005, GUDATA-001/005 parciais (2026-12-22)
 
 **Implementado:** `infra/docker-compose.gateway.yml` (sem portas no host; banco só em `adapter-one-internal`;

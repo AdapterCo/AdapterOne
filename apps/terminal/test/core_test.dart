@@ -343,6 +343,40 @@ void main() {
     expect(mixed.quantityDiscountMinorOf(mixed.lines[1]), 458, reason: '10% of 2 x 22,90, not of the bacon');
   });
 
+  test('multibuy: parsed tolerantly; every 3 units 1 free, cheapest first; promoted lines out; options charged', () {
+    final j = jsonDecode(_payload()) as Map<String, dynamic>;
+    (j['products'] as List).first['multibuy'] = {'buyQuantity': 3, 'payQuantity': 2};
+    final p = Catalog.fromPayload(jsonEncode(j)).products.single;
+    expect([p.multibuy?.label, p.variants.single.multibuy?.buyQuantity], ['Leve 3, pague 2', 3]);
+    expect(Catalog.fromPayload(_payload()).products.single.multibuy, isNull, reason: 'older catalogs');
+    expect(MultibuyOffer.fromJson({'buyQuantity': 3, 'payQuantity': 3}), isNull, reason: 'pay must be less than buy');
+    expect(MultibuyOffer.fromJson({'buyQuantity': '3', 'payQuantity': 2}), isNull);
+
+    const offer = MultibuyOffer(3, 2);
+    final now = DateTime.now();
+    final single = CatalogVariant(id: 'a', sku: 'A', barcode: null, name: 'Simples', priceMinor: 2290, available: 50, productId: 'p', multibuy: offer);
+    final duplo = CatalogVariant(id: 'b', sku: 'B', barcode: null, name: 'Duplo', priceMinor: 3290, available: 50, productId: 'p', multibuy: offer);
+    final promo = CatalogVariant(id: 'c', sku: 'C', barcode: null, name: 'Promo', priceMinor: 3000, available: 50, productId: 'p', multibuy: offer,
+        promotions: [CatalogPromotion(priceMinor: 2500, label: '', startsAt: now.subtract(const Duration(hours: 1)), endsAt: now.add(const Duration(hours: 1)))]);
+    final bacon = ModifierOption(id: 'm', name: 'Bacon', priceMinor: 400);
+
+    final cart = Cart()..add(duplo, 'Burger')..add(single, 'Burger');
+    expect(cart.multibuyByLine(), isEmpty, reason: 'two units');
+    cart.add(single, 'Burger'); // 3 units: the free one is the cheaper variant
+    expect(cart.multibuyByLine()[cart.lines[1]], (freeUnits: 1, discountMinor: 2290));
+    expect(cart.multibuyByLine()[cart.lines[0]], isNull);
+    expect(cart.estimatedTotalMinor, 3290 + 4580 - 2290, reason: 'same numbers as the server test');
+    for (var i = 0; i < 4; i++) {
+      cart.add(duplo, 'Burger');
+    } // 2 simples + 5 duplo = 7 units: 2 free, both simples
+    expect(cart.multibuyByLine()[cart.lines[1]], (freeUnits: 2, discountMinor: 4580));
+
+    final mixed = Cart()..add(promo, 'Burger')..add(promo, 'Burger')..add(single, 'Burger', modifiers: [bacon])..add(single, 'Burger', modifiers: [bacon]);
+    expect(mixed.multibuyByLine(), isEmpty, reason: 'promoted units do not count');
+    mixed.add(single, 'Burger', modifiers: [bacon]);
+    expect(mixed.multibuyByLine()[mixed.lines[1]], (freeUnits: 1, discountMinor: 2290), reason: 'the bacon stays charged');
+  });
+
   test('cart sends only the coupon code; a cart change drops the server discount preview', () {
     final v = Catalog.fromPayload(_payload()).products.single.variants.single;
     final cart = Cart()..add(v, 'Burger');

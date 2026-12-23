@@ -158,9 +158,34 @@ export async function createQuantityDiscount(_: ActionResult | null, d: FormData
       if (e instanceof ApiError && /already has a tier/.test(e.message)) return { ok: false, message: 'Já existe uma faixa para essa quantidade. Desative-a antes de criar outra.' };
       if (e instanceof ApiError && /progressive/.test(e.message)) return { ok: false, message: 'As faixas precisam ser progressivas: quantidade maior, desconto maior.' };
       if (e instanceof ApiError && /at most 5/.test(e.message)) return { ok: false, message: 'Um produto tem no máximo 5 faixas ativas.' };
+      if (e instanceof ApiError && /buy X, pay Y/.test(e.message)) return { ok: false, message: 'Este produto tem uma oferta "leve X, pague Y" ativa. Desative-a antes de criar faixas.' };
       throw e;
     }
     return 'Faixa criada. Os terminais recebem no próximo catálogo.';
+  });
+}
+
+export async function createMultibuyOffer(_: ActionResult | null, d: FormData) {
+  return run(productPath(d), async () => {
+    const buyQuantity = Number(s(d, 'buyQuantity'));
+    const payQuantity = Number(s(d, 'payQuantity'));
+    if (!Number.isInteger(buyQuantity) || buyQuantity < 2 || buyQuantity > 20) return { ok: false, message: 'Quantidade "leve" inválida: de 2 a 20 unidades.' };
+    if (!Number.isInteger(payQuantity) || payQuantity < 1 || payQuantity >= buyQuantity) return { ok: false, message: 'Quantidade "pague" inválida: de 1 até uma unidade a menos que o "leve".' };
+    try {
+      await api('POST', '/v1/admin/multibuy-offers', { productId: s(d, 'productId'), buyQuantity, payQuantity });
+    } catch (e) {
+      if (e instanceof ApiError && /quantity discount tiers/.test(e.message)) return { ok: false, message: 'Este produto tem desconto por quantidade ativo. Desative as faixas antes de criar o "leve X, pague Y".' };
+      if (e instanceof ApiError && /already has an active offer/.test(e.message)) return { ok: false, message: 'Este produto já tem uma oferta ativa. Desative-a antes de criar outra.' };
+      throw e;
+    }
+    return `Oferta criada: leve ${buyQuantity}, pague ${payQuantity}. Os terminais recebem no próximo catálogo.`;
+  });
+}
+
+export async function disableMultibuyOffer(_: ActionResult | null, d: FormData) {
+  return run(productPath(d), async () => {
+    await api('POST', `/v1/admin/multibuy-offers/${encodeURIComponent(s(d, 'id'))}/disable`);
+    return 'Oferta desativada. Pedidos já feitos mantêm as unidades grátis que tiveram.';
   });
 }
 

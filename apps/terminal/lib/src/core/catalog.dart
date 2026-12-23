@@ -127,6 +127,22 @@ class QuantityDiscount {
   }
 }
 
+/// PRICE-006: "leve [buyQuantity], pague [payQuantity]" for the product (the cheapest eligible units are free).
+class MultibuyOffer {
+  const MultibuyOffer(this.buyQuantity, this.payQuantity);
+  final int buyQuantity;
+  final int payQuantity;
+
+  String get label => 'Leve $buyQuantity, pague $payQuantity';
+
+  /// Null when absent or malformed (older or tampered payloads).
+  static MultibuyOffer? fromJson(Object? raw) {
+    if (raw is! Map || raw['buyQuantity'] is! int || raw['payQuantity'] is! int) return null;
+    final buy = raw['buyQuantity'] as int, pay = raw['payQuantity'] as int;
+    return buy >= 2 && pay >= 1 && pay < buy ? MultibuyOffer(buy, pay) : null;
+  }
+}
+
 class CatalogVariant {
   CatalogVariant({
     required this.id,
@@ -138,9 +154,13 @@ class CatalogVariant {
     this.promotions = const [],
     this.productId = '',
     this.quantityDiscounts = const [],
+    this.multibuy,
   });
   final String id;
   final String sku;
+
+  /// PRICE-006: the product's offer (units of all variants count together).
+  final MultibuyOffer? multibuy;
 
   /// PRICE-003: units of the same product add up across variants to reach a tier.
   final String productId;
@@ -198,9 +218,13 @@ class CatalogProduct {
     this.featured = false,
     this.modifierGroups = const [],
     this.quantityDiscounts = const [],
+    this.multibuy,
   });
   final String id;
   final String categoryId;
+
+  /// PRICE-006: active offer or null.
+  final MultibuyOffer? multibuy;
 
   /// PRICE-003: tiers by minimum quantity (empty = none).
   final List<QuantityDiscount> quantityDiscounts;
@@ -287,6 +311,7 @@ class Catalog {
             featured: p['featured'] == true,
             modifierGroups: ModifierGroup.listFromJson(p['modifierGroups']),
             quantityDiscounts: QuantityDiscount.listFromJson(p['quantityDiscounts']),
+            multibuy: MultibuyOffer.fromJson(p['multibuy']),
             variants: [
               for (final v in p['variants'] as List)
                 CatalogVariant(
@@ -299,6 +324,7 @@ class Catalog {
                   promotions: CatalogPromotion.listFromJson(v['promotions']),
                   productId: p['id'] as String,
                   quantityDiscounts: QuantityDiscount.listFromJson(p['quantityDiscounts']),
+                  multibuy: MultibuyOffer.fromJson(p['multibuy']),
                 ),
             ],
           ),

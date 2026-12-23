@@ -356,6 +356,13 @@ export const QuantityDiscountCreateRequest = z.strictObject({
   percentBp: z.int().min(1).max(9000),
 });
 export const CatalogQuantityDiscount = z.object({ minQuantity: z.int(), percentBp: z.int() });
+/** PRICE-006: "leve X, pague Y" (per product; X 2..20, 1 <= Y < X). The cheapest eligible units are the free ones. */
+export const MultibuyOfferCreateRequest = z.strictObject({
+  productId: Uuid,
+  buyQuantity: z.int().min(2).max(20),
+  payQuantity: z.int().min(1).max(19),
+}).refine(v => v.payQuantity < v.buyQuantity, { message: 'payQuantity must be less than buyQuantity', path: ['payQuantity'] });
+export const CatalogMultibuy = z.object({ buyQuantity: z.int(), payQuantity: z.int() });
 export const CatalogProduct = z.object({
   id: Uuid, categoryId: Uuid, name: z.string(), description: z.string(),
   allergens: z.array(Allergen), mayContain: z.array(Allergen), nutrition: Nutrition.nullable(),
@@ -366,6 +373,8 @@ export const CatalogProduct = z.object({
   modifierGroups: z.array(CatalogModifierGroup).max(10),
   /** PRICE-003: active tiers by minQuantity; the highest reached by the product's units in the order applies. */
   quantityDiscounts: z.array(CatalogQuantityDiscount).max(5),
+  /** PRICE-006: active offer or null. Never together with quantityDiscounts on the same product. */
+  multibuy: CatalogMultibuy.nullable(),
   variants: z.array(CatalogVariant),
 });
 export const CatalogPayload = z.object({
@@ -418,6 +427,9 @@ export const OrderItem = z.object({
   /** PRICE-003: discount on this line (already out of the order subtotal; line net = subtotalMinor - this). */
   quantityDiscountMinor: MoneyMinor,
   quantityDiscountPercentBp: z.int().nullable(),
+  /** PRICE-006: free units in this line and their value (line net = subtotalMinor - quantityDiscountMinor - this). */
+  multibuyFreeUnits: z.int().min(0),
+  multibuyDiscountMinor: MoneyMinor,
 });
 export const AppliedCoupon = z.object({ code: z.string(), description: z.string(), discountMinor: PositiveMoneyMinor });
 export const Quote = z.object({
@@ -482,6 +494,8 @@ export type ModifierGroupCreateRequest = z.infer<typeof ModifierGroupCreateReque
 export type ModifierCreateRequest = z.infer<typeof ModifierCreateRequest>;
 export type QuantityDiscountCreateRequest = z.infer<typeof QuantityDiscountCreateRequest>;
 export type CatalogQuantityDiscount = z.infer<typeof CatalogQuantityDiscount>;
+export type MultibuyOfferCreateRequest = z.infer<typeof MultibuyOfferCreateRequest>;
+export type CatalogMultibuy = z.infer<typeof CatalogMultibuy>;
 export type StockAdjustRequest = z.infer<typeof StockAdjustRequest>;
 export type CatalogPayload = z.infer<typeof CatalogPayload>;
 export type SignedCatalog = z.infer<typeof SignedCatalog>;
