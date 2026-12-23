@@ -43,6 +43,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                   <td>
                     <Link href={`/catalog/${p.id}`}><b>{p.name}</b></Link>{p.featured && <span title="Em destaque nos terminais"> ★</span>}
                     <div className="muted" style={{ fontSize: 12.5 }}>
+                      {p.kind === 'COMBO' && <span className="badge" style={{ marginRight: 6 }}>Combo</span>}
                       {catName.get(p.categoryId)}
                       {(p.allergens.length > 0 || p.mayContain.length > 0) && ' · alergênicos declarados'}
                       {p.nutrition && ' · tabela nutricional'}
@@ -52,7 +53,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                   </td>
                   <td><code>{v.sku}</code><div className="muted" style={{ fontSize: 12.5 }}>{v.barcode ?? '—'}</div></td>
                   <td className="num">{money(price)}</td>
-                  <td className="num">{st ? <>{st.onHand - st.reserved}<div className="muted" style={{ fontSize: 12 }}>{st.reserved} reserv.</div></> : '—'}</td>
+                  <td className="num">{p.kind === 'COMBO' ? <span className="muted" style={{ fontSize: 12.5 }}>pelos itens</span> : st ? <>{st.onHand - st.reserved}<div className="muted" style={{ fontSize: 12 }}>{st.reserved} reserv.</div></> : '—'}</td>
                   <td>
                     {b && <ActionForm action={setPrice}>
                       <input type="hidden" name="branchId" value={b.id} /><input type="hidden" name="variantId" value={v.id} />
@@ -61,7 +62,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                     </ActionForm>}
                   </td>
                   <td>
-                    {b && <ActionForm action={adjustStock}>
+                    {b && p.kind !== 'COMBO' && <ActionForm action={adjustStock}>
                       <input type="hidden" name="branchId" value={b.id} /><input type="hidden" name="variantId" value={v.id} />
                       <input name="delta" aria-label={`Ajuste de estoque de ${p.name}`} placeholder="+10 / -2" inputMode="numeric" style={{ width: 80 }} required />
                       <input name="reason" aria-label="Motivo" placeholder="Motivo" style={{ width: 120 }} maxLength={120} />
@@ -95,6 +96,11 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
           <ActionForm action={createProduct} className="">
             <div className="grid" style={{ gap: 10 }}>
               <div className="field"><label htmlFor="np-name">Nome</label><input id="np-name" name="name" required minLength={2} maxLength={80} /></div>
+              <div className="field"><label htmlFor="np-kind">Tipo</label>
+                <select id="np-kind" name="kind" defaultValue="STANDARD">
+                  <option value="STANDARD">Produto</option>
+                  <option value="COMBO">Combo (o cliente escolhe os itens)</option>
+                </select></div>
               <div className="field"><label htmlFor="np-cat">Categoria</label>
                 <select id="np-cat" name="categoryId" required>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
               <div className="field"><label htmlFor="np-sku">SKU</label><input id="np-sku" name="sku" required pattern="[A-Za-z0-9._\-]{2,40}" /></div>

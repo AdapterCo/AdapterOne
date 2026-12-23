@@ -91,21 +91,52 @@ const promotionView = (r: Record<string, any>, hours: AvailabilityWindow[] = [])
   };
 };
 
-/** KSEL-004: active groups with their active options, per product, by sort order. Groups without options are left out. */
-async function activeModifierGroups(c: Client) {
-  const out = new Map<string, { id: string; name: string; minSelect: number; maxSelect: number; options: { id: string; name: string; priceMinor: number }[] }[]>();
+type CatalogOption = { id: string; name: string; priceMinor: number; componentVariantId: string | null; available: number | null };
+type CatalogGroup = { id: string; name: string; minSelect: number; maxSelect: number; options: CatalogOption[] };
+/** Cap for the `available` of a combo with no stock-bearing required choice (display only). */
+const COMBO_UNBOUNDED = 99;
+
+/**
+ * KSEL-004: active groups with their active options, per product, by sort order. Groups without options are left out.
+ * KSEL-006: a component option is left out when its item (variant or product) is inactive; it carries the item's stock
+ * at this branch.
+ */
+async function activeModifierGroups(c: Client, branchId: string) {
+  const out = new Map<string, CatalogGroup[]>();
   const rows = (await c.query(
-    `SELECT g.id, g.product_id, g.name, g.min_select, g.max_select, m.id AS mid, m.name AS mname, m.price_minor
+    `SELECT g.id, g.product_id, g.name, g.min_select, g.max_select, m.id AS mid, m.name AS mname, m.price_minor, m.component_variant_id,
+            CASE WHEN m.component_variant_id IS NULL THEN NULL ELSE COALESCE(sp.on_hand - sp.reserved, 0) END AS available
      FROM modifier_groups g JOIN modifiers m ON m.tenant_id = g.tenant_id AND m.group_id = g.id AND m.active
-     WHERE g.active ORDER BY g.sort_order, g.name, m.sort_order, m.name`)).rows;
+     LEFT JOIN variants cv ON cv.tenant_id = m.tenant_id AND cv.id = m.component_variant_id
+     LEFT JOIN products cp ON cp.tenant_id = cv.tenant_id AND cp.id = cv.product_id
+     LEFT JOIN stock_positions sp ON sp.tenant_id = m.tenant_id AND sp.variant_id = m.component_variant_id AND sp.branch_id = $1
+     WHERE g.active AND (m.component_variant_id IS NULL OR (cv.active AND cp.active))
+     ORDER BY g.sort_order, g.name, m.sort_order, m.name`, [branchId])).rows;
   for (const r of rows) {
     const list = out.get(r.product_id) ?? [];
     let g = list.find(x => x.id === r.id);
     if (!g) { g = { id: r.id, name: r.name, minSelect: r.min_select, maxSelect: r.max_select, options: [] }; list.push(g); }
-    if (g.options.length < 30) g.options.push({ id: r.mid, name: r.mname, priceMinor: r.price_minor });
+    if (g.options.length < 30) g.options.push({
+      id: r.mid, name: r.mname, priceMinor: r.price_minor, componentVariantId: r.component_variant_id ?? null,
+      available: r.available === null ? null : Number(r.available),
+    });
     out.set(r.product_id, list);
   }
   return out;
+}
+
+/**
+ * KSEL-006, display only: how many combos the stock allows, as the smallest, over required groups with component
+ * choices, of the best-stocked choice. Components shared between groups make it an upper bound; the server decides.
+ */
+function comboAvailable(groups: CatalogGroup[]) {
+  let n = COMBO_UNBOUNDED;
+  for (const g of groups) {
+    const stocked = g.options.filter(o => o.componentVariantId !== null);
+    if (g.minSelect < 1 || !stocked.length) continue;
+    n = Math.min(n, Math.max(0, ...stocked.map(o => o.available ?? 0)));
+  }
+  return n;
 }
 
 /** PRICE-006: the active "leve X, pague Y" offer per product (at most one). */
@@ -201,7 +232,7 @@ export class CatalogService {
       const stock = (await c.query('SELECT branch_id, variant_id, on_hand, reserved FROM stock_positions')).rows;
       const windows = await windowsByProduct(c);
       return products.map(pr => ({
-        id: pr.id, categoryId: pr.category_id, name: pr.name, description: pr.description, active: pr.active,
+        id: pr.id, categoryId: pr.category_id, kind: pr.kind as 'STANDARD' | 'COMBO', name: pr.name, description: pr.description, active: pr.active,
         version: pr.version, updatedAt: iso(pr.updated_at), ...productInfo(pr),
         channels: pr.channels as string[], availability: windows.get(pr.id) ?? [], featured: pr.featured as boolean,
         variants: variants.filter(v => v.product_id === pr.id).map(v => ({
@@ -218,9 +249,9 @@ export class CatalogService {
       if (!(await c.query('SELECT 1 FROM categories WHERE id = $1', [b.categoryId])).rowCount) throw notFound();
       try {
         const pr = (await c.query(
-          `INSERT INTO products(tenant_id, category_id, name, description, active, allergens, may_contain, channels, featured, ${NUTRITION_COLUMNS.join(', ')})
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,${NUTRITION_COLUMNS.map((_, i) => '$' + (i + 10)).join(',')}) RETURNING id, version`,
-          [p.tenantId, b.categoryId, b.name, b.description, b.active, b.allergens, b.mayContain, b.channels, b.featured, ...nutritionValues(b.nutrition)])).rows[0];
+          `INSERT INTO products(tenant_id, category_id, name, description, active, allergens, may_contain, channels, featured, kind, ${NUTRITION_COLUMNS.join(', ')})
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,${NUTRITION_COLUMNS.map((_, i) => '$' + (i + 11)).join(',')}) RETURNING id, version`,
+          [p.tenantId, b.categoryId, b.name, b.description, b.active, b.allergens, b.mayContain, b.channels, b.featured, b.kind, ...nutritionValues(b.nutrition)])).rows[0];
         await replaceWindows(c, p.tenantId, pr.id, b.availability);
         const variants = [];
         for (const v of b.variants) {
@@ -230,7 +261,7 @@ export class CatalogService {
           variants.push({ id: r.id as string, ...v });
         }
         await this.bump(c);
-        await this.audit.record(c, p.tenantId, this.actor(p), 'PRODUCT_CREATED', 'product', pr.id, cid, { name: b.name });
+        await this.audit.record(c, p.tenantId, this.actor(p), 'PRODUCT_CREATED', 'product', pr.id, cid, { name: b.name, kind: b.kind });
         return { id: pr.id as string, version: pr.version as number, variants };
       } catch (e) {
         if (isUniqueViolation(e)) throw new AppError('CONFLICT', 409, 'SKU or barcode already exists');
@@ -371,7 +402,7 @@ export class CatalogService {
       return groups.map(g => ({
         id: g.id, name: g.name, minSelect: g.min_select, maxSelect: g.max_select, sortOrder: g.sort_order, active: g.active,
         options: options.filter(o => o.group_id === g.id)
-          .map(o => ({ id: o.id, name: o.name, priceMinor: o.price_minor, sortOrder: o.sort_order, active: o.active })),
+          .map(o => ({ id: o.id, name: o.name, priceMinor: o.price_minor, sortOrder: o.sort_order, active: o.active, componentVariantId: o.component_variant_id ?? null })),
       }));
     });
   }
@@ -397,15 +428,27 @@ export class CatalogService {
 
   async createModifier(p: TenantAdmin, b: ModifierCreateRequest, cid: string) {
     return this.db.tx(this.ctx(p), async c => {
-      if (!(await c.query('SELECT 1 FROM modifier_groups WHERE id = $1', [b.groupId])).rowCount) throw notFound();
+      const group = (await c.query(
+        'SELECT pr.kind FROM modifier_groups g JOIN products pr ON pr.tenant_id = g.tenant_id AND pr.id = g.product_id WHERE g.id = $1',
+        [b.groupId])).rows[0];
+      if (!group) throw notFound();
+      // KSEL-006: components only on combos, and only regular items (no combo inside a combo).
+      if (b.componentVariantId) {
+        if (group.kind !== 'COMBO') throw new AppError('CONFLICT', 409, 'Only combos have component choices');
+        const comp = (await c.query(
+          'SELECT pr.kind FROM variants v JOIN products pr ON pr.tenant_id = v.tenant_id AND pr.id = v.product_id WHERE v.id = $1',
+          [b.componentVariantId])).rows[0];
+        if (!comp) throw notFound();
+        if (comp.kind === 'COMBO') throw new AppError('CONFLICT', 409, 'A combo cannot be a component of another combo');
+      }
       const count = Number((await c.query('SELECT count(*) FROM modifiers WHERE group_id = $1 AND active', [b.groupId])).rows[0].count);
       if (count >= 30) throw new AppError('VALIDATION_FAILED', 400, 'A group has at most 30 active options');
       try {
         const r = (await c.query(
-          `INSERT INTO modifiers(tenant_id, group_id, name, price_minor, sort_order) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-          [p.tenantId, b.groupId, b.name, b.priceMinor, b.sortOrder])).rows[0];
+          `INSERT INTO modifiers(tenant_id, group_id, name, price_minor, sort_order, component_variant_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+          [p.tenantId, b.groupId, b.name, b.priceMinor, b.sortOrder, b.componentVariantId])).rows[0];
         await this.bump(c);
-        await this.audit.record(c, p.tenantId, this.actor(p), 'MODIFIER_CREATED', 'modifier', r.id, cid, { name: b.name, amountMinor: b.priceMinor });
+        await this.audit.record(c, p.tenantId, this.actor(p), 'MODIFIER_CREATED', 'modifier', r.id, cid, { name: b.name, amountMinor: b.priceMinor, componentVariantId: b.componentVariantId });
         return { id: r.id as string, ...b, active: true };
       } catch (e) {
         if (isUniqueViolation(e)) throw new AppError('CONFLICT', 409, 'This group already has an option with that name');
@@ -591,6 +634,9 @@ export class CatalogService {
 
   async adjustStock(p: TenantAdmin, b: StockAdjustRequest, cid: string) {
     return this.db.tx(this.ctx(p), async c => {
+      const kind = (await c.query(
+        'SELECT pr.kind FROM variants v JOIN products pr ON pr.tenant_id = v.tenant_id AND pr.id = v.product_id WHERE v.id = $1', [b.variantId])).rows[0]?.kind;
+      if (kind === 'COMBO') throw new AppError('CONFLICT', 409, 'A combo has no stock of its own: adjust its components');
       await this.ensurePosition(c, p.tenantId, b.branchId, b.variantId);
       try {
         const r = (await c.query(
@@ -615,7 +661,7 @@ export class CatalogService {
       const version = (await c.query('SELECT version FROM catalog_versions WHERE branch_id = $1', [p.branchId])).rows[0]?.version ?? 0;
       const categories = (await c.query('SELECT id, name, sort_order FROM categories WHERE active ORDER BY sort_order, name')).rows;
       const rows = (await c.query(
-        `SELECT pr.id AS product_id, pr.category_id, pr.name AS product_name, pr.description, pr.allergens, pr.may_contain, pr.featured,
+        `SELECT pr.id AS product_id, pr.category_id, pr.name AS product_name, pr.description, pr.allergens, pr.may_contain, pr.featured, pr.kind,
                 ${NUTRITION_COLUMNS.map(col => 'pr.' + col).join(', ')},
                 v.id, v.sku, v.barcode, v.name, bp.amount_minor, COALESCE(sp.on_hand - sp.reserved, 0) AS available
          FROM products pr
@@ -638,20 +684,30 @@ export class CatalogService {
         list.push({ priceMinor: x.amount_minor, label: x.label, startsAt: iso(x.starts_at), endsAt: iso(x.ends_at), hours: promoHours.get(x.id) ?? [] });
         promos.set(x.variant_id, list);
       }
-      const products = new Map<string, { id: string; categoryId: string; name: string; description: string; availability: AvailabilityWindow[]; featured: boolean; modifierGroups: unknown[]; quantityDiscounts: unknown[]; multibuy: { buyQuantity: number; payQuantity: number } | null; variants: unknown[] } & ReturnType<typeof productInfo>>();
-      const modGroups = await activeModifierGroups(c);
+      const products = new Map<string, { id: string; categoryId: string; kind: 'STANDARD' | 'COMBO'; name: string; description: string; availability: AvailabilityWindow[]; featured: boolean; modifierGroups: unknown[]; quantityDiscounts: unknown[]; multibuy: { buyQuantity: number; payQuantity: number } | null; variants: unknown[] } & ReturnType<typeof productInfo>>();
+      const modGroups = await activeModifierGroups(c, p.branchId);
       const qtyDiscounts = await activeQuantityDiscounts(c);
       const multibuy = await activeMultibuyOffers(c);
+      // A required group with no offered option (all deactivated) makes the product unorderable: shown as sold out.
+      const blocked = new Set((await c.query(
+        `SELECT DISTINCT g.product_id FROM modifier_groups g
+         WHERE g.active AND g.min_select > 0 AND NOT EXISTS (
+           SELECT 1 FROM modifiers m
+           LEFT JOIN variants cv ON cv.tenant_id = m.tenant_id AND cv.id = m.component_variant_id
+           LEFT JOIN products cp ON cp.tenant_id = cv.tenant_id AND cp.id = cv.product_id
+           WHERE m.tenant_id = g.tenant_id AND m.group_id = g.id AND m.active
+             AND (m.component_variant_id IS NULL OR (cv.active AND cp.active)))`)).rows.map(x => x.product_id as string));
       for (const r of rows) {
         let pr = products.get(r.product_id);
         if (!pr) {
-          pr = { id: r.product_id, categoryId: r.category_id, name: r.product_name, description: r.description, ...productInfo(r), availability: windows.get(r.product_id) ?? [], featured: r.featured,
+          pr = { id: r.product_id, categoryId: r.category_id, kind: r.kind, name: r.product_name, description: r.description, ...productInfo(r), availability: windows.get(r.product_id) ?? [], featured: r.featured,
             modifierGroups: (modGroups.get(r.product_id) ?? []).slice(0, 10),
             quantityDiscounts: (qtyDiscounts.get(r.product_id) ?? []).slice(0, 5), multibuy: multibuy.get(r.product_id) ?? null, variants: [] };
           products.set(r.product_id, pr);
         }
         pr.variants.push({
-          id: r.id, sku: r.sku, barcode: r.barcode, name: r.name, priceMinor: r.amount_minor, available: Number(r.available),
+          id: r.id, sku: r.sku, barcode: r.barcode, name: r.name, priceMinor: r.amount_minor,
+          available: blocked.has(r.product_id) ? 0 : r.kind === 'COMBO' ? comboAvailable(modGroups.get(r.product_id) ?? []) : Number(r.available),
           promotions: (promos.get(r.id) ?? []).filter(x => x.priceMinor < r.amount_minor).slice(0, 10),
         });
       }

@@ -349,6 +349,33 @@ antes, durante e depois, promoção sem janelas, leitura tolerante). Typecheck e
 **Não validado:** caixa (PDV) e app Windows; comprovante e fiscal (F7). PRICE-007 continua
 `PENDENTE_VALIDACAO_COMERCIAL`.
 
+## Combos personalizáveis — KSEL-006, CAT-008 e PRICE-006 (2026-12-23)
+
+**Implementado:** migration `0018_combos.sql` (`products.kind`, `modifiers.component_variant_id`,
+`order_items.stock_tracked`, `order_item_components` com RLS e FKs compostas). Combo com preço próprio, opções ligadas
+a itens do cardápio, reserva/liberação/baixa do estoque nos itens escolhidos, combo esgotado quando um grupo
+obrigatório fica sem itens. Painel: tipo "Combo" no novo produto e item do cardápio nas opções. Terminal: selo
+"Combo" e item esgotado bloqueado. Decisões na ADR 0020.
+
+**Testes automáticos:** fundação 11/11, contracts 6/6, payment-adapters 5/5, peripheral-adapters 4/4, simulador 3/3,
+API 88/88 (3 novos em `combos.test.ts`: combo sem ajuste de estoque, combo dentro de combo e item de outra empresa
+recusados, item só em combo, isolamento do catálogo; preço com acréscimo, grupo obrigatório faltando, estoque
+insuficiente inclusive somando bebida avulsa e do combo, reserva, liberação no cancelamento e baixa no pagamento;
+item desativado some e combo fica indisponível). Flutter 21/21 e `flutter analyze` sem problemas. Typecheck e
+`next build` sem erros.
+
+**E2E (ambiente local, empresa demo):**
+- Painel: criei "Combo Classic" (tipo Combo, R$ 34,90). A lista mostrou o selo, "pelos itens" no estoque e nenhum
+  ajuste. Na página do combo criei "Lanche" e "Bebida" (escolha única obrigatória) e as opções Classic Burger, Chicken
+  Crispy (+ R$ 2,00), Refrigerante e Suco de laranja (+ R$ 3,00), cada uma ligada ao item; a lista de itens não
+  ofereceu o próprio combo.
+- API com um totem de teste: o catálogo assinado trouxe o combo com 32 disponíveis e o estoque de cada item; sem a
+  bebida o pedido foi recusado (400); 2 combos com Chicken e Suco deram R$ 79,80, reservaram 2 de cada item, e o Pix
+  simulado baixou o estoque (Chicken 23 → 21, Suco 40 → 38).
+
+**Não validado:** a tela do combo no aparelho (celular bloqueado na tela de bloqueio), no caixa (PDV) e no app
+Windows; exibição na cozinha e no comprovante. KSEL-006, CAT-008 e PRICE-006 continuam `PENDENTE_VALIDACAO_COMERCIAL`.
+
 ## Troca de senha, troca do autenticador e recuperação de conta — GUAUTH-007 (2026-12-23)
 
 **Implementado:** migration `0017_account_security.sql` (`password_must_change`, `password_changed_at`, MFA pendente

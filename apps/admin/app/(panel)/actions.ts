@@ -39,11 +39,14 @@ export async function createCategory(_: ActionResult | null, d: FormData) {
 export async function createProduct(_: ActionResult | null, d: FormData) {
   return run('/catalog', async () => {
     const barcode = s(d, 'barcode');
+    const kind = s(d, 'kind') === 'COMBO' ? 'COMBO' : 'STANDARD';
     await api('POST', '/v1/admin/products', {
-      categoryId: s(d, 'categoryId'), name: s(d, 'name'), description: s(d, 'description'),
+      categoryId: s(d, 'categoryId'), kind, name: s(d, 'name'), description: s(d, 'description'),
       variants: [{ sku: s(d, 'sku').toUpperCase(), barcode: barcode || null, name: s(d, 'name') }],
     });
-    return 'Produto criado. Defina preço e estoque por loja.';
+    return kind === 'COMBO'
+      ? 'Combo criado. Defina o preço por loja e, na página do combo, os grupos de escolha com os itens.'
+      : 'Produto criado. Defina preço e estoque por loja.';
   });
 }
 
@@ -126,8 +129,11 @@ export async function createModifier(_: ActionResult | null, d: FormData) {
     const priceMinor = raw === '' ? 0 : parseMoney(raw);
     if (priceMinor === null || priceMinor < 0 || priceMinor > 100000) return { ok: false, message: 'Acréscimo inválido. Use o formato 4,00 (até R$ 1.000,00) ou deixe em branco.' };
     try {
-      await api('POST', '/v1/admin/modifiers', { groupId: s(d, 'groupId'), name: s(d, 'name'), priceMinor });
+      const component = s(d, 'componentVariantId');
+      await api('POST', '/v1/admin/modifiers', { groupId: s(d, 'groupId'), name: s(d, 'name'), priceMinor, componentVariantId: component || null });
     } catch (e) {
+      if (e instanceof ApiError && /combo cannot be a component/.test(e.message)) return { ok: false, message: 'Um combo não pode ser item de outro combo.' };
+      if (e instanceof ApiError && /Only combos/.test(e.message)) return { ok: false, message: 'Só combos têm opções ligadas a itens do cardápio.' };
       if (e instanceof ApiError && /already has an option/.test(e.message)) return { ok: false, message: 'Este grupo já tem uma opção com esse nome.' };
       if (e instanceof ApiError && /at most 30/.test(e.message)) return { ok: false, message: 'Um grupo tem no máximo 30 opções ativas.' };
       throw e;

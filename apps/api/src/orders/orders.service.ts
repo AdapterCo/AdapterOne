@@ -24,7 +24,10 @@ interface PricedLine {
   quantityDiscountMinor: number; quantityDiscountPercentBp: number | null;
   /** PRICE-006: free units of this line, their value (out of subtotalMinor) and the offer; 0/0/null when none. */
   multibuyFreeUnits: number; multibuyDiscountMinor: number; multibuyOfferId: string | null;
+  /** KSEL-006: component variants consumed per unit (combos), and whether the line's own variant holds stock. Internal. */
+  components: string[]; stockTracked: boolean;
 }
+type GroupOptions = Map<string, { name: string; price: number; component: string | null }>;
 interface ModifierSnapshot { id: string; group: string; name: string; priceMinor: number }
 /** `note` is present only when the customer wrote one, so lines without notes keep the original fingerprint format. */
 interface NormalLine { variantId: string; quantity: number; note?: string; modifierIds?: string[] }
@@ -73,13 +76,6 @@ export class OrdersService {
       || (a.modifierIds ?? []).join(',').localeCompare((b.modifierIds ?? []).join(',')));
   }
 
-  /** Requested quantity per variant (several lines may share one, with different notes). */
-  private perVariant(lines: NormalLine[]) {
-    const m = new Map<string, number>();
-    for (const l of lines) m.set(l.variantId, (m.get(l.variantId) ?? 0) + l.quantity);
-    return m;
-  }
-
   /** Authoritative pricing from the branch price list. Client-supplied prices do not exist in the contract. */
   /**
    * Server-authoritative price and availability. CAT-011: the product must be sold on the device's channel and,
@@ -89,7 +85,7 @@ export class OrdersService {
     // PRICE-002: a scheduled regular-price change that is due is applied before pricing, in this transaction.
     await applyDuePriceChanges(c, this.audit, branchId);
     const rows = (await c.query(
-      `SELECT v.id, v.sku, v.name AS vname, pr.id AS product_id, pr.name AS pname, bp.amount_minor, promo.id AS promotion_id, promo.amount_minor AS promo_minor
+      `SELECT v.id, v.sku, v.name AS vname, pr.id AS product_id, pr.name AS pname, pr.kind, bp.amount_minor, promo.id AS promotion_id, promo.amount_minor AS promo_minor
        FROM variants v
        JOIN products pr ON pr.tenant_id = v.tenant_id AND pr.id = v.product_id AND pr.active
        JOIN categories cat ON cat.tenant_id = pr.tenant_id AND cat.id = pr.category_id AND cat.active
@@ -124,7 +120,7 @@ export class OrdersService {
     const priced: PricedLine[] = lines.map(l => {
       const r = byId.get(l.variantId);
       if (!r) throw new AppError('PRODUCT_UNAVAILABLE', 409);
-      const { modifiers, modifiersMinor } = this.chooseModifiers(groups.get(r.product_id) ?? [], l.modifierIds ?? []);
+      const { modifiers, modifiersMinor, components } = this.chooseModifiers(groups.get(r.product_id) ?? [], l.modifierIds ?? []);
       const unit: number = (r.promotion_id ? r.promo_minor : r.amount_minor) + modifiersMinor;
       const subtotal = unit * l.quantity;
       total += subtotal;
@@ -135,6 +131,7 @@ export class OrdersService {
         regularUnitPriceMinor: r.promotion_id ? r.amount_minor + modifiersMinor : null, promotionId: r.promotion_id ?? null,
         modifiers, modifiersMinor, quantityDiscountMinor: 0, quantityDiscountPercentBp: null,
         multibuyFreeUnits: 0, multibuyDiscountMinor: 0, multibuyOfferId: null,
+        components, stockTracked: r.kind !== 'COMBO',
       };
     });
     total -= await this.applyQuantityDiscounts(c, priced, productOf);
@@ -206,19 +203,24 @@ export class OrdersService {
 
   /** KSEL-004: active groups (with active options) of the given products, by sort order. */
   private async modifierGroups(c: Client, productIds: string[]) {
-    const out = new Map<string, { id: string; name: string; min: number; max: number; options: Map<string, { name: string; price: number }> }[]>();
+    const out = new Map<string, { id: string; name: string; min: number; max: number; options: GroupOptions }[]>();
     if (!productIds.length) return out;
+    // KSEL-006: a component choice whose item (variant or product) was deactivated is no longer offered.
     const rows = (await c.query(
-      `SELECT g.id, g.product_id, g.name, g.min_select, g.max_select, m.id AS mid, m.name AS mname, m.price_minor
+      `SELECT g.id, g.product_id, g.name, g.min_select, g.max_select, m.id AS mid, m.name AS mname, m.price_minor, m.component_variant_id
        FROM modifier_groups g
-       LEFT JOIN modifiers m ON m.tenant_id = g.tenant_id AND m.group_id = g.id AND m.active
+       LEFT JOIN (modifiers m
+         LEFT JOIN variants cv ON cv.tenant_id = m.tenant_id AND cv.id = m.component_variant_id
+         LEFT JOIN products cp ON cp.tenant_id = cv.tenant_id AND cp.id = cv.product_id)
+         ON m.tenant_id = g.tenant_id AND m.group_id = g.id AND m.active
+            AND (m.component_variant_id IS NULL OR (cv.active AND cp.active))
        WHERE g.active AND g.product_id = ANY($1::uuid[])
        ORDER BY g.sort_order, g.name, m.sort_order, m.name`, [productIds])).rows;
     for (const r of rows) {
       const list = out.get(r.product_id) ?? [];
       let g = list.find(x => x.id === r.id);
       if (!g) { g = { id: r.id, name: r.name, min: r.min_select, max: r.max_select, options: new Map() }; list.push(g); }
-      if (r.mid) g.options.set(r.mid, { name: r.mname, price: r.price_minor });
+      if (r.mid) g.options.set(r.mid, { name: r.mname, price: r.price_minor, component: r.component_variant_id ?? null });
       out.set(r.product_id, list);
     }
     return out;
@@ -229,24 +231,52 @@ export class OrdersService {
    * catalog is stale: PRODUCT_UNAVAILABLE, so it refreshes); each group's min/max must hold, including required
    * groups the client left out. Prices come from the database, never from the request.
    */
-  private chooseModifiers(groups: { id: string; name: string; min: number; max: number; options: Map<string, { name: string; price: number }> }[], ids: string[]) {
+  private chooseModifiers(groups: { id: string; name: string; min: number; max: number; options: GroupOptions }[], ids: string[]) {
     const modifiers: ModifierSnapshot[] = [];
+    const components: string[] = [];
     let modifiersMinor = 0;
-    const seen = new Set<string>();
+    // An unknown or no longer offered option means a stale catalog (checked before the counts, so it is not a 400).
+    if (ids.some(id => !groups.some(g => g.options.has(id)))) throw new AppError('PRODUCT_UNAVAILABLE', 409, 'A chosen option is no longer available');
     for (const g of groups) {
+      // A required group with nothing left to offer (e.g. every drink of a combo deactivated): the item is unavailable.
+      if (g.min > 0 && g.options.size === 0) throw new AppError('PRODUCT_UNAVAILABLE', 409, `Nothing available in "${g.name}"`);
       const picked = ids.filter(id => g.options.has(id));
       if (picked.length < g.min || picked.length > g.max) {
         throw new AppError('VALIDATION_FAILED', 400, `Choose between ${g.min} and ${g.max} options in "${g.name}"`);
       }
       for (const id of picked) {
         const o = g.options.get(id)!;
-        seen.add(id);
         modifiers.push({ id, group: g.name, name: o.name, priceMinor: o.price });
         modifiersMinor += o.price;
+        if (o.component) components.push(o.component);
       }
     }
-    if (ids.some(id => !seen.has(id))) throw new AppError('PRODUCT_UNAVAILABLE', 409, 'A chosen option is no longer available');
-    return { modifiers, modifiersMinor };
+    return { modifiers, modifiersMinor, components };
+  }
+
+  /**
+   * Units to reserve per variant: each stock-holding line's own variant, plus one unit of each chosen component per
+   * combo unit (KSEL-006). Sorted by variant id, the lock order used everywhere.
+   */
+  private stockNeeds(items: PricedLine[]) {
+    const m = new Map<string, number>();
+    for (const l of items) {
+      if (l.stockTracked) m.set(l.variantId, (m.get(l.variantId) ?? 0) + l.quantity);
+      for (const v of l.components) m.set(v, (m.get(v) ?? 0) + l.quantity);
+    }
+    return [...m.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }
+
+  /** Per line: component variant -> units (the same item chosen in two groups counts twice). */
+  private componentUnits(l: PricedLine) {
+    const m = new Map<string, number>();
+    for (const v of l.components) m.set(v, (m.get(v) ?? 0) + l.quantity);
+    return m;
+  }
+
+  /** Response shape: internal stock fields are not part of the quote contract. */
+  private publicItems(items: PricedLine[]) {
+    return items.map(({ components: _c, stockTracked: _s, ...i }) => i);
   }
 
   async quote(p: DevicePrincipal, req: QuoteRequest, operatorToken: unknown) {
@@ -257,14 +287,15 @@ export class OrdersService {
       const priced = await this.price(c, p.branchId, p.mode, lines);
       const coupon = req.couponCode ? await this.coupons.evaluate(c, p, req.couponCode, priced.totalMinor, false) : null;
       const q = this.withCoupon(priced, coupon);
+      const needs = this.stockNeeds(priced.items);
       const avail = (await c.query(
         'SELECT variant_id, on_hand - reserved AS available FROM stock_positions WHERE branch_id = $1 AND variant_id = ANY($2::uuid[])',
-        [p.branchId, lines.map(l => l.variantId)])).rows;
-      for (const [variantId, quantity] of this.perVariant(lines)) {
+        [p.branchId, needs.map(([v]) => v)])).rows;
+      for (const [variantId, quantity] of needs) {
         const a = avail.find(x => x.variant_id === variantId)?.available ?? 0;
         if (a < quantity) throw new AppError('INSUFFICIENT_STOCK', 409);
       }
-      return { ...q, fulfillment: req.fulfillment ?? null, note: req.note ?? null };
+      return { ...q, items: this.publicItems(q.items), fulfillment: req.fulfillment ?? null, note: req.note ?? null };
     });
   }
 
@@ -286,18 +317,23 @@ export class OrdersService {
           if ((await c.query(`SELECT 1 FROM orders WHERE device_id = $1 AND ${OPEN_ORDER_SQL}`, [p.deviceId])).rowCount) {
             throw new AppError('ACTIVE_ORDER_EXISTS', 409);
           }
-          // Lock stock rows in a stable order to avoid deadlocks between concurrent sales.
+          // Lock stock rows in a stable order to avoid deadlocks between concurrent sales. KSEL-006: the components the
+          // chosen options point at are locked too, before pricing (same position in the lock order as plain items).
+          const optionIds = [...new Set(lines.flatMap(l => l.modifierIds ?? []))];
+          const componentIds = optionIds.length ? (await c.query(
+            'SELECT DISTINCT component_variant_id FROM modifiers WHERE id = ANY($1::uuid[]) AND component_variant_id IS NOT NULL',
+            [optionIds])).rows.map(r => r.component_variant_id as string) : [];
           await c.query(
             'SELECT 1 FROM stock_positions WHERE branch_id = $1 AND variant_id = ANY($2::uuid[]) ORDER BY variant_id FOR UPDATE',
-            [p.branchId, lines.map(l => l.variantId)]);
+            [p.branchId, [...new Set([...lines.map(l => l.variantId), ...componentIds])]]);
           const priced = await this.price(c, p.branchId, p.mode, lines);
           // Coupon row is locked after the stock rows (same order as cancellation) so the use limit holds under concurrency.
           const coupon = req.couponCode ? await this.coupons.evaluate(c, p, req.couponCode, priced.totalMinor, true) : null;
           const q = this.withCoupon(priced, coupon);
-          for (const l of q.items) {
+          for (const [variantId, quantity] of this.stockNeeds(q.items)) {
             const r = await c.query(
               `UPDATE stock_positions SET reserved = reserved + $3, updated_at = now()
-               WHERE branch_id = $1 AND variant_id = $2 AND on_hand - reserved >= $3`, [p.branchId, l.variantId, l.quantity]);
+               WHERE branch_id = $1 AND variant_id = $2 AND on_hand - reserved >= $3`, [p.branchId, variantId, quantity]);
             if (!r.rowCount) throw new AppError('INSUFFICIENT_STOCK', 409);
           }
           const tz = (await c.query('SELECT timezone FROM branches WHERE id = $1', [p.branchId])).rows[0].timezone as string;
@@ -317,14 +353,21 @@ export class OrdersService {
           let lineNo = 0;
           for (const l of q.items) {
             await c.query(
-              `INSERT INTO order_items(tenant_id, order_id, line_no, variant_id, sku, name, quantity, unit_price_minor, subtotal_minor, note, regular_unit_price_minor, promotion_id, modifiers, modifiers_minor, quantity_discount_minor, quantity_discount_bp, multibuy_offer_id, multibuy_free_units, multibuy_discount_minor)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+              `INSERT INTO order_items(tenant_id, order_id, line_no, variant_id, sku, name, quantity, unit_price_minor, subtotal_minor, note, regular_unit_price_minor, promotion_id, modifiers, modifiers_minor, quantity_discount_minor, quantity_discount_bp, multibuy_offer_id, multibuy_free_units, multibuy_discount_minor, stock_tracked)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
               [p.tenantId, o.id, ++lineNo, l.variantId, l.sku, l.name, l.quantity, l.unitPriceMinor, l.subtotalMinor, l.note, l.regularUnitPriceMinor, l.promotionId,
                 JSON.stringify(l.modifiers), l.modifiersMinor, l.quantityDiscountMinor, l.quantityDiscountPercentBp,
-                l.multibuyOfferId, l.multibuyFreeUnits, l.multibuyDiscountMinor]);
-            await c.query(
+                l.multibuyOfferId, l.multibuyFreeUnits, l.multibuyDiscountMinor, l.stockTracked]);
+            if (l.stockTracked) await c.query(
               `INSERT INTO stock_movements(tenant_id, branch_id, variant_id, kind, quantity, order_id, actor_type, actor_id)
                VALUES ($1,$2,$3,'RESERVE',$4,$5,'DEVICE',$6)`, [p.tenantId, p.branchId, l.variantId, l.quantity, o.id, p.deviceId]);
+            for (const [variantId, quantity] of this.componentUnits(l)) {
+              await c.query('INSERT INTO order_item_components(tenant_id, order_id, line_no, variant_id, quantity) VALUES ($1,$2,$3,$4,$5)',
+                [p.tenantId, o.id, lineNo, variantId, quantity]);
+              await c.query(
+                `INSERT INTO stock_movements(tenant_id, branch_id, variant_id, kind, quantity, order_id, actor_type, actor_id)
+                 VALUES ($1,$2,$3,'RESERVE',$4,$5,'DEVICE',$6)`, [p.tenantId, p.branchId, variantId, quantity, o.id, p.deviceId]);
+            }
           }
           await c.query(`INSERT INTO outbox(tenant_id, aggregate_type, aggregate_id, event_type, payload) VALUES ($1,'order',$2,'ORDER_CREATED',$3)`,
             [p.tenantId, o.id, { orderId: o.id, totalMinor: q.totalMinor }]);
@@ -397,8 +440,16 @@ export class OrdersService {
     });
   }
 
+  /** Stock held by an order: stock-holding items plus combo components (KSEL-006), in lock order. */
+  private async reservedUnits(c: Client, orderId: string) {
+    return (await c.query(
+      `SELECT variant_id, quantity FROM order_items WHERE order_id = $1 AND stock_tracked
+       UNION ALL SELECT variant_id, quantity FROM order_item_components WHERE order_id = $1
+       ORDER BY variant_id`, [orderId])).rows as { variant_id: string; quantity: number }[];
+  }
+
   async releaseReservation(c: Client, o: Record<string, any>, actor: Actor) {
-    const items = (await c.query('SELECT variant_id, quantity FROM order_items WHERE order_id = $1 ORDER BY variant_id', [o.id])).rows;
+    const items = await this.reservedUnits(c, o.id);
     for (const i of items) {
       await c.query('UPDATE stock_positions SET reserved = reserved - $3, updated_at = now() WHERE branch_id = $1 AND variant_id = $2',
         [o.branch_id, i.variant_id, i.quantity]);
@@ -409,7 +460,7 @@ export class OrdersService {
   }
 
   async consumeReservation(c: Client, o: Record<string, any>) {
-    const items = (await c.query('SELECT variant_id, quantity FROM order_items WHERE order_id = $1 ORDER BY variant_id', [o.id])).rows;
+    const items = await this.reservedUnits(c, o.id);
     for (const i of items) {
       await c.query('UPDATE stock_positions SET reserved = reserved - $3, on_hand = on_hand - $3, updated_at = now() WHERE branch_id = $1 AND variant_id = $2',
         [o.branch_id, i.variant_id, i.quantity]);

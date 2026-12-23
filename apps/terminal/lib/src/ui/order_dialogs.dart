@@ -62,12 +62,13 @@ class _ModifierDialogState extends State<ModifierDialog> {
               ),
               for (final o in g.options)
                 _OptionTile(
-                  label: o.name,
+                  label: o.soldOut ? '${o.name} (esgotado)' : o.name,
                   price: o.priceMinor > 0 ? '+ ${formatBrl(o.priceMinor)}' : null,
                   selected: _of(g).contains(o.id),
                   radio: g.single,
                   // At the maximum, unchosen boxes are disabled so the rule is visible rather than silently ignored.
-                  enabled: g.single || _of(g).contains(o.id) || _of(g).length < g.maxSelect,
+                  // KSEL-006: a sold-out combo item cannot be picked (the server checks the stock anyway).
+                  enabled: !o.soldOut && (g.single || _of(g).contains(o.id) || _of(g).length < g.maxSelect),
                   onTap: () => _toggle(g, o),
                 ),
             ],

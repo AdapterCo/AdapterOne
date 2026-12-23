@@ -433,4 +433,27 @@ void main() {
       expect(() => api.post('/x'), throwsA(predicate((e) => e is ApiException && e.code == 'PAYMENT_BLOCKED' && !e.uncertain)));
     });
   });
+
+  test('combos: kind and component choices parsed; a sold-out item is flagged; old catalogs read as regular products', () {
+    expect(Catalog.fromPayload(_payload()).products.single.combo, isFalse);
+    final j = jsonDecode(_payload()) as Map<String, dynamic>;
+    final p = (j['products'] as List).single as Map<String, dynamic>;
+    p['kind'] = 'COMBO';
+    p['modifierGroups'] = [
+      {
+        'id': 'g1', 'name': 'Bebida', 'minSelect': 1, 'maxSelect': 1,
+        'options': [
+          {'id': 'o1', 'name': 'Refrigerante', 'priceMinor': 0, 'componentVariantId': 'v9', 'available': 0},
+          {'id': 'o2', 'name': 'Suco', 'priceMinor': 300, 'componentVariantId': 'v8', 'available': 4},
+          {'id': 'o3', 'name': 'Sem gelo', 'priceMinor': 0},
+        ],
+      },
+    ];
+    final c = Catalog.fromPayload(jsonEncode(j)).products.single;
+    expect(c.combo, isTrue);
+    final o = c.modifierGroups.single.options;
+    expect([for (final x in o) x.componentVariantId], ['v9', 'v8', null]);
+    expect([for (final x in o) x.soldOut], [true, false, false]);
+    expect(o[2].available, isNull);
+  });
 }

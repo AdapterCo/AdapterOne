@@ -843,6 +843,14 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "kind": {
+            "default": "STANDARD",
+            "type": "string",
+            "enum": [
+              "STANDARD",
+              "COMBO"
+            ]
+          },
           "name": {
             "type": "string",
             "minLength": 2,
@@ -1569,6 +1577,13 @@
                 "description": {
                   "type": "string"
                 },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "STANDARD",
+                    "COMBO"
+                  ]
+                },
                 "allergens": {
                   "type": "array",
                   "items": {
@@ -1846,12 +1861,38 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 100000000
+                            },
+                            "componentVariantId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "available": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
                             "id",
                             "name",
-                            "priceMinor"
+                            "priceMinor",
+                            "componentVariantId",
+                            "available"
                           ]
                         }
                       }
@@ -2028,6 +2069,7 @@
                 "categoryId",
                 "name",
                 "description",
+                "kind",
                 "allergens",
                 "mayContain",
                 "nutrition",
@@ -2394,12 +2436,38 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 100000000
+                },
+                "componentVariantId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "available": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
                 "id",
                 "name",
-                "priceMinor"
+                "priceMinor",
+                "componentVariantId",
+                "available"
               ]
             }
           }
@@ -2470,6 +2538,19 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 100000
+          },
+          "componentVariantId": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "sortOrder": {
             "default": 0,

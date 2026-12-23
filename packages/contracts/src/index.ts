@@ -274,8 +274,12 @@ const productInfoRefine = (b: { allergens?: string[]; mayContain?: string[] }, c
   const both = (b.allergens ?? []).filter(a => (b.mayContain ?? []).includes(a));
   if (both.length) ctx.addIssue({ code: 'custom', path: ['mayContain'], message: `Declared as both "contains" and "may contain": ${both.join(', ')}` });
 };
+/** KSEL-006: a COMBO has no stock of its own; its option groups point at catalog items (components). */
+export const ProductKind = z.enum(['STANDARD', 'COMBO']);
 export const ProductCreateRequest = z.strictObject({
   categoryId: Uuid,
+  /** Fixed at creation. */
+  kind: ProductKind.default('STANDARD'),
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().max(400).default(''),
   active: z.boolean().default(true),
@@ -354,7 +358,13 @@ export const CatalogVariant = z.object({
 /** KSEL-004: a group of options for one product, e.g. "Adicionais" (0..3) or "Ponto da carne" (exactly 1). */
 export const CatalogModifierGroup = z.object({
   id: Uuid, name: z.string(), minSelect: z.int().min(0).max(10), maxSelect: z.int().min(1).max(10),
-  options: z.array(z.object({ id: Uuid, name: z.string(), priceMinor: MoneyMinor })).max(30),
+  options: z.array(z.object({
+    id: Uuid, name: z.string(), priceMinor: MoneyMinor,
+    /** KSEL-006: catalog item this choice consumes (combos), or null for a plain option. */
+    componentVariantId: Uuid.nullable(),
+    /** Stock of the component at this branch (display only), or null for a plain option. */
+    available: z.int().nullable(),
+  })).max(30),
 });
 export const ModifierGroupCreateRequest = z.strictObject({
   productId: Uuid,
@@ -368,6 +378,8 @@ export const ModifierCreateRequest = z.strictObject({
   name: z.string().trim().min(1).max(40).regex(/^[^\p{Cc}]*$/u, 'Control characters are not allowed'),
   /** Extra charged per unit; 0 for removals ("sem cebola"). */
   priceMinor: z.int().min(0).max(100000).default(0),
+  /** KSEL-006: only on combos. A variant of a regular (non-combo) product; one unit is consumed per combo. */
+  componentVariantId: Uuid.nullable().default(null),
   sortOrder: z.int().min(0).max(1000).default(0),
 });
 /** PRICE-003: "a partir de N unidades do produto, X% de desconto" (percent in basis points; 1000 = 10%). */
@@ -386,6 +398,8 @@ export const MultibuyOfferCreateRequest = z.strictObject({
 export const CatalogMultibuy = z.object({ buyQuantity: z.int(), payQuantity: z.int() });
 export const CatalogProduct = z.object({
   id: Uuid, categoryId: Uuid, name: z.string(), description: z.string(),
+  /** KSEL-006: COMBO = choose components in the option groups; its variants' `available` derives from them. */
+  kind: ProductKind,
   allergens: z.array(Allergen), mayContain: z.array(Allergen), nutrition: Nutrition.nullable(),
   /** CAT-011: empty = always. The server enforces it at quote/order time; terminals use it for display. */
   availability: z.array(AvailabilityWindow),
@@ -509,6 +523,7 @@ export type OperatorCreateRequest = z.infer<typeof OperatorCreateRequest>;
 export type OperatorSession = z.infer<typeof OperatorSession>;
 export type CategoryUpsert = z.infer<typeof CategoryUpsert>;
 export type ProductCreateRequest = z.infer<typeof ProductCreateRequest>;
+export type ProductKind = z.infer<typeof ProductKind>;
 export type ProductUpdateRequest = z.infer<typeof ProductUpdateRequest>;
 export type Nutrition = z.infer<typeof Nutrition>;
 export type AvailabilityWindow = z.infer<typeof AvailabilityWindow>;

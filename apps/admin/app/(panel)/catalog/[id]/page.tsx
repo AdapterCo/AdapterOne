@@ -21,6 +21,12 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
     api<any[]>('GET', `/v1/admin/products/${encodeURIComponent(id)}/multibuy-offers`),
   ]);
   const activeTiers = tiers.filter(t => t.active);
+  // KSEL-006: items a combo option can point at (variants of active regular products).
+  const isCombo = p.kind === 'COMBO';
+  const components = products.filter(x => x.kind !== 'COMBO' && x.active)
+    .flatMap(x => x.variants.filter((v: any) => v.active).map((v: any) => ({ id: v.id as string, label: v.name === x.name ? x.name : `${x.name} — ${v.name}` })))
+    .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+  const componentName = new Map(components.map(c => [c.id, c.label]));
   const activeOffer = offers.find(o => o.active);
   const zones = [...new Set(branches.map(b => b.timezone as string))];
   const byDay = new Map<number, { startMinute: number; endMinute: number }[]>();
@@ -35,7 +41,7 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow"><Link href="/catalog">Catálogo</Link> · Produto</div>
+          <div className="eyebrow"><Link href="/catalog">Catálogo</Link> · {isCombo ? 'Combo' : 'Produto'}</div>
           <h1>{p.name}</h1>
           <p>
             Alergênicos e informação nutricional aparecem no totem exatamente como declarados aqui. Nada é calculado ou presumido:
@@ -203,7 +209,13 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
-        <h2>Adicionais e ingredientes</h2>
+        <h2>{isCombo ? 'Itens do combo' : 'Adicionais e ingredientes'}</h2>
+        {isCombo && <p className="muted" style={{ fontSize: 13 }}>
+          Crie um grupo obrigatório para cada escolha (ex.: “Lanche”, “Bebida”, mínimo e máximo 1) e ligue cada opção a um item
+          do cardápio. O combo é cobrado pelo preço dele na loja, mais o acréscimo da opção (ex.: batata grande + R$ 3,00).
+          O estoque é baixado dos itens escolhidos; o combo não tem estoque próprio e aparece esgotado quando um grupo obrigatório
+          fica sem itens disponíveis.
+        </p>}
         <p className="muted" style={{ fontSize: 13 }}>
           Grupos de escolha mostrados no totem ao adicionar o produto: adicionais com acréscimo, ingredientes para retirar (R$ 0,00)
           ou uma escolha obrigatória como o ponto da carne. O servidor confere as regras e cobra os acréscimos; pedidos já feitos
@@ -226,6 +238,7 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
               {g.options.map((o: any) => (
                 <li key={o.id} style={{ opacity: o.active ? 1 : 0.6, display: 'flex', gap: 10, alignItems: 'center', marginBottom: 4 }}>
                   <span>{o.name}</span>
+                  {o.componentVariantId && <span className="badge">item: {componentName.get(o.componentVariantId) ?? 'inativo'}</span>}
                   <span className="muted">{o.priceMinor > 0 ? '+ ' + money(o.priceMinor) : 'sem acréscimo'}{o.active ? '' : ' · desativada'}</span>
                   <ActionForm action={setModifierActive} className="">
                     <input type="hidden" name="kind" value="option" />
@@ -245,6 +258,11 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
                   <div className="field" style={{ margin: 0 }}><label htmlFor={'mo-n-' + g.id}>Nova opção</label>
                     <input id={'mo-n-' + g.id} name="name" required maxLength={40} placeholder="Ex.: Bacon, Sem cebola" /></div>
+                  {isCombo && <div className="field" style={{ margin: 0 }}><label htmlFor={'mo-c-' + g.id}>Item do cardápio</label>
+                    <select id={'mo-c-' + g.id} name="componentVariantId" defaultValue="">
+                      <option value="">Nenhum (só uma escolha)</option>
+                      {components.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+                    </select></div>}
                   <div className="field" style={{ margin: 0, width: 140 }}><label htmlFor={'mo-p-' + g.id}>Acréscimo em R$</label>
                     <input id={'mo-p-' + g.id} name="price" inputMode="decimal" placeholder="0,00" /></div>
                   <Submit>Adicionar opção</Submit>

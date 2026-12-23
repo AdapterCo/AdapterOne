@@ -3,7 +3,7 @@
 ## Status
 
 Aceita para F3 (PRICE-006, parte "compre X e leve Y"). Sujeita ao aceite comercial. Combos promocionais (a outra
-parte do PRICE-006, ligada ao KSEL-006) continuam pendentes.
+parte do PRICE-006, ligada ao KSEL-006) foram entregues depois, na ADR 0020.
 
 ## Contexto
 

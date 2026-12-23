@@ -55,10 +55,18 @@ class CatalogPromotion {
 
 /// KSEL-004: one option of a group (an add-on with an extra price, or a removal at 0).
 class ModifierOption {
-  const ModifierOption({required this.id, required this.name, required this.priceMinor});
+  const ModifierOption({required this.id, required this.name, required this.priceMinor, this.componentVariantId, this.available});
   final String id;
   final String name;
   final int priceMinor;
+
+  /// KSEL-006: the catalog item this combo choice consumes; null for a plain option.
+  final String? componentVariantId;
+
+  /// KSEL-006: stock of that item at this branch (display only); null for a plain option.
+  final int? available;
+
+  bool get soldOut => available != null && available! <= 0;
 }
 
 /// KSEL-004: options of one product with a choice rule; the server enforces the same rule and the prices.
@@ -94,7 +102,13 @@ class ModifierGroup {
                 options: [
                   for (final o in g['options'] as List)
                     if (o is Map && o['id'] is String && o['name'] is String && o['priceMinor'] is int && (o['priceMinor'] as int) >= 0)
-                      ModifierOption(id: o['id'] as String, name: o['name'] as String, priceMinor: o['priceMinor'] as int),
+                      ModifierOption(
+                        id: o['id'] as String,
+                        name: o['name'] as String,
+                        priceMinor: o['priceMinor'] as int,
+                        componentVariantId: o['componentVariantId'] is String ? o['componentVariantId'] as String : null,
+                        available: o['available'] is int ? o['available'] as int : null,
+                      ),
                 ],
               ),
       ];
@@ -216,6 +230,7 @@ class CatalogProduct {
     this.nutrition,
     this.availability = const [],
     this.featured = false,
+    this.combo = false,
     this.modifierGroups = const [],
     this.quantityDiscounts = const [],
     this.multibuy,
@@ -253,6 +268,9 @@ class CatalogProduct {
 
   /// KUI-007: marked by the establishment.
   final bool featured;
+
+  /// KSEL-006: the customer picks the items in the option groups; stock comes from them.
+  final bool combo;
 
   /// KSEL-004: chosen when the product is added; empty = added directly.
   final List<ModifierGroup> modifierGroups;
@@ -309,6 +327,7 @@ class Catalog {
             nutrition: ProductNutrition.fromJson(p['nutrition']),
             availability: AvailabilityWindow.listFromJson(p['availability']),
             featured: p['featured'] == true,
+            combo: p['kind'] == 'COMBO',
             modifierGroups: ModifierGroup.listFromJson(p['modifierGroups']),
             quantityDiscounts: QuantityDiscount.listFromJson(p['quantityDiscounts']),
             multibuy: MultibuyOffer.fromJson(p['multibuy']),

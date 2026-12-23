@@ -428,6 +428,10 @@ class _SaleScreenState extends State<SaleScreen> {
                   ),
                   const SizedBox(width: 8),
                   // KSEL-008: a real, declared warning is visible before opening the details.
+                  if (p.combo) ...[
+                    const Pill('Combo', bg: Brand.forest100, fg: Brand.forest700),
+                    const SizedBox(width: 4),
+                  ],
                   if (p.featured) ...[
                     const Icon(Icons.star_rounded, color: Brand.cautionInk, size: 22, semanticLabel: 'Destaque'),
                     const SizedBox(width: 4),
