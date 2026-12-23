@@ -1,0 +1,258 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "applied": {
+      "type": "boolean"
+    },
+    "totalRows": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "created": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "updated": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "unchanged": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "newCategories": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "errorCount": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "column": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "sku",
+                  "nome",
+                  "categoria",
+                  "descricao",
+                  "codigo_barras",
+                  "preco",
+                  "ativo",
+                  "estoque_inicial"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "MALFORMED_CSV",
+              "EMPTY_FILE",
+              "UNKNOWN_COLUMN",
+              "DUPLICATE_COLUMN",
+              "MISSING_COLUMN",
+              "TOO_MANY_ROWS",
+              "TOO_MANY_CELLS",
+              "REQUIRED",
+              "INVALID",
+              "DUPLICATE_IN_FILE",
+              "BARCODE_IN_USE",
+              "SHARED_PRODUCT",
+              "CATALOG_LIMIT",
+              "NO_PRICE",
+              "STOCK_IGNORED"
+            ]
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "line",
+          "column",
+          "code",
+          "value"
+        ]
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "column": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "sku",
+                  "nome",
+                  "categoria",
+                  "descricao",
+                  "codigo_barras",
+                  "preco",
+                  "ativo",
+                  "estoque_inicial"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "MALFORMED_CSV",
+              "EMPTY_FILE",
+              "UNKNOWN_COLUMN",
+              "DUPLICATE_COLUMN",
+              "MISSING_COLUMN",
+              "TOO_MANY_ROWS",
+              "TOO_MANY_CELLS",
+              "REQUIRED",
+              "INVALID",
+              "DUPLICATE_IN_FILE",
+              "BARCODE_IN_USE",
+              "SHARED_PRODUCT",
+              "CATALOG_LIMIT",
+              "NO_PRICE",
+              "STOCK_IGNORED"
+            ]
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "line",
+          "column",
+          "code",
+          "value"
+        ]
+      }
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "CREATE",
+              "UPDATE",
+              "UNCHANGED"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "sku",
+                "nome",
+                "categoria",
+                "descricao",
+                "codigo_barras",
+                "preco",
+                "ativo",
+                "estoque_inicial"
+              ]
+            }
+          },
+          "previousPriceMinor": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100000000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priceMinor": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100000000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "line",
+          "sku",
+          "name",
+          "action",
+          "fields",
+          "previousPriceMinor",
+          "priceMinor"
+        ]
+      }
+    }
+  },
+  "required": [
+    "applied",
+    "totalRows",
+    "created",
+    "updated",
+    "unchanged",
+    "newCategories",
+    "errorCount",
+    "errors",
+    "warnings",
+    "changes"
+  ]
+}

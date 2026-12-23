@@ -308,6 +308,33 @@ export const ProductUpdateRequest = z.strictObject({
   availability: AvailabilityList.optional(),
   featured: z.boolean().optional(),
 }).superRefine(productInfoRefine);
+/** CAT-004: batch import. One line per item, keyed by SKU; blank cells keep the current value. */
+export const CatalogImportColumn = z.enum(['sku', 'nome', 'categoria', 'descricao', 'codigo_barras', 'preco', 'ativo', 'estoque_inicial']);
+export const CatalogImportRequest = z.strictObject({
+  /** Prices and initial stock are applied to this branch. */
+  branchId: Uuid,
+  /** The API refuses bodies above 64 KB; larger catalogs go in several files. */
+  csv: z.string().min(1).max(48_000),
+  /** true = validate and report only. */
+  dryRun: z.boolean(),
+});
+export const CatalogImportIssue = z.object({
+  line: z.int().min(1), column: CatalogImportColumn.nullable(),
+  code: z.enum(['MALFORMED_CSV', 'EMPTY_FILE', 'UNKNOWN_COLUMN', 'DUPLICATE_COLUMN', 'MISSING_COLUMN', 'TOO_MANY_ROWS', 'TOO_MANY_CELLS',
+    'REQUIRED', 'INVALID', 'DUPLICATE_IN_FILE', 'BARCODE_IN_USE', 'SHARED_PRODUCT', 'CATALOG_LIMIT', 'NO_PRICE', 'STOCK_IGNORED']),
+  value: z.string().nullable(),
+});
+export const CatalogImportReport = z.object({
+  /** true only when every line was written; any error means nothing was. */
+  applied: z.boolean(),
+  totalRows: z.int(), created: z.int(), updated: z.int(), unchanged: z.int(),
+  newCategories: z.array(z.string()),
+  errorCount: z.int(), errors: z.array(CatalogImportIssue), warnings: z.array(CatalogImportIssue),
+  changes: z.array(z.object({
+    line: z.int(), sku: z.string(), name: z.string(), action: z.enum(['CREATE', 'UPDATE', 'UNCHANGED']), fields: z.array(CatalogImportColumn),
+    previousPriceMinor: MoneyMinor.nullable(), priceMinor: MoneyMinor.nullable(),
+  })),
+});
 export const PriceSetRequest = z.strictObject({
   branchId: Uuid,
   variantId: Uuid,
@@ -527,6 +554,10 @@ export type ProductKind = z.infer<typeof ProductKind>;
 export type ProductUpdateRequest = z.infer<typeof ProductUpdateRequest>;
 export type Nutrition = z.infer<typeof Nutrition>;
 export type AvailabilityWindow = z.infer<typeof AvailabilityWindow>;
+export type CatalogImportColumn = z.infer<typeof CatalogImportColumn>;
+export type CatalogImportRequest = z.infer<typeof CatalogImportRequest>;
+export type CatalogImportIssue = z.infer<typeof CatalogImportIssue>;
+export type CatalogImportReport = z.infer<typeof CatalogImportReport>;
 export type PriceSetRequest = z.infer<typeof PriceSetRequest>;
 export type PromotionCreateRequest = z.infer<typeof PromotionCreateRequest>;
 export type PriceChangeCreateRequest = z.infer<typeof PriceChangeCreateRequest>;

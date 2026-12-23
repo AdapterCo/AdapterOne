@@ -1165,6 +1165,287 @@
         ],
         "additionalProperties": false
       },
+      "CatalogImportRequest": {
+        "type": "object",
+        "properties": {
+          "branchId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "csv": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48000
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "branchId",
+          "csv",
+          "dryRun"
+        ],
+        "additionalProperties": false
+      },
+      "CatalogImportReport": {
+        "type": "object",
+        "properties": {
+          "applied": {
+            "type": "boolean"
+          },
+          "totalRows": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "created": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "updated": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "unchanged": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "newCategories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "errorCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "column": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "sku",
+                        "nome",
+                        "categoria",
+                        "descricao",
+                        "codigo_barras",
+                        "preco",
+                        "ativo",
+                        "estoque_inicial"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "MALFORMED_CSV",
+                    "EMPTY_FILE",
+                    "UNKNOWN_COLUMN",
+                    "DUPLICATE_COLUMN",
+                    "MISSING_COLUMN",
+                    "TOO_MANY_ROWS",
+                    "TOO_MANY_CELLS",
+                    "REQUIRED",
+                    "INVALID",
+                    "DUPLICATE_IN_FILE",
+                    "BARCODE_IN_USE",
+                    "SHARED_PRODUCT",
+                    "CATALOG_LIMIT",
+                    "NO_PRICE",
+                    "STOCK_IGNORED"
+                  ]
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "line",
+                "column",
+                "code",
+                "value"
+              ]
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "column": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "sku",
+                        "nome",
+                        "categoria",
+                        "descricao",
+                        "codigo_barras",
+                        "preco",
+                        "ativo",
+                        "estoque_inicial"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "MALFORMED_CSV",
+                    "EMPTY_FILE",
+                    "UNKNOWN_COLUMN",
+                    "DUPLICATE_COLUMN",
+                    "MISSING_COLUMN",
+                    "TOO_MANY_ROWS",
+                    "TOO_MANY_CELLS",
+                    "REQUIRED",
+                    "INVALID",
+                    "DUPLICATE_IN_FILE",
+                    "BARCODE_IN_USE",
+                    "SHARED_PRODUCT",
+                    "CATALOG_LIMIT",
+                    "NO_PRICE",
+                    "STOCK_IGNORED"
+                  ]
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "line",
+                "column",
+                "code",
+                "value"
+              ]
+            }
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "sku": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "CREATE",
+                    "UPDATE",
+                    "UNCHANGED"
+                  ]
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "sku",
+                      "nome",
+                      "categoria",
+                      "descricao",
+                      "codigo_barras",
+                      "preco",
+                      "ativo",
+                      "estoque_inicial"
+                    ]
+                  }
+                },
+                "previousPriceMinor": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100000000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "priceMinor": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100000000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "line",
+                "sku",
+                "name",
+                "action",
+                "fields",
+                "previousPriceMinor",
+                "priceMinor"
+              ]
+            }
+          }
+        },
+        "required": [
+          "applied",
+          "totalRows",
+          "created",
+          "updated",
+          "unchanged",
+          "newCategories",
+          "errorCount",
+          "errors",
+          "warnings",
+          "changes"
+        ]
+      },
       "ProductUpdateRequest": {
         "type": "object",
         "properties": {
@@ -6299,6 +6580,173 @@
         },
         "responses": {
           "201": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (also returned for objects of another tenant)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/catalog/import": {
+      "post": {
+        "summary": "Validate (dryRun) or import catalog items from CSV, all or nothing",
+        "security": [
+          {
+            "admin": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogImportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogImportReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (also returned for objects of another tenant)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/catalog/export": {
+      "get": {
+        "summary": "Export catalog items as CSV for one branch (?branchId=)",
+        "security": [
+          {
+            "admin": []
+          }
+        ],
+        "responses": {
+          "200": {
             "description": "OK"
           },
           "400": {

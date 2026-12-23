@@ -349,6 +349,30 @@ antes, durante e depois, promoção sem janelas, leitura tolerante). Typecheck e
 **Não validado:** caixa (PDV) e app Windows; comprovante e fiscal (F7). PRICE-007 continua
 `PENDENTE_VALIDACAO_COMERCIAL`.
 
+## Importação e exportação do catálogo por CSV — CAT-004 (2026-12-23)
+
+**Implementado:** `POST /v1/admin/catalog/import` (`dryRun` para conferir) e `GET /v1/admin/catalog/export`; leitura do CSV
+em `catalog-csv.ts` e gravação tudo-ou-nada em `catalog-import.service.ts`. Painel: "Importar planilha" com conferência
+antes de gravar, modelo para baixar e "Exportar CSV". Sem migration. Decisões na ADR 0021.
+
+**Testes automáticos:** fundação 11/11, contracts 6/6, payment-adapters 5/5, peripheral-adapters 4/4, simulador 3/3,
+API 93/93 (5 novos em `catalog-import.test.ts`: aspas, separadores, preços em centavos, fórmula neutralizada e cabeçalhos
+inválidos; simulação sem gravar e arquivo inteiro barrado por linha inválida; criação, atualização, célula vazia, estoque
+que não duplica e auditoria; produto com variações e exportação reimportada sem mudanças; isolamento entre empresas,
+supervisor recusado, três importações simultâneas e 500 itens num arquivo). Typecheck e `next build` sem erros. O
+terminal não mudou; os testes Flutter não foram repetidos nesta entrega.
+
+**E2E (One Manager, ambiente local, empresa demo):**
+- CSV em Windows-1252 com código de barras "7,89E+12" e preço "grátis": os dois problemas apareceram com a linha e a
+  orientação, sem opção de importar.
+- Arquivo corrigido: a conferência mostrou "Pão de queijo" como novo, "Sundae" de R$ 12,90 para R$ 13,90, a categoria
+  "Padaria" a criar e o aviso de estoque ignorado. Depois de confirmar, o catálogo mostrou os dois itens certos, com
+  acentos e estoque 30 no item novo; o estoque do Sundae não mudou.
+- A exportação trouxe os novos valores, o modelo baixou e a auditoria registrou a importação e cada mudança.
+
+**Não validado:** arquivo salvo por um Excel real (a codificação foi simulada); envio pelo gateway da VPS. CAT-004
+continua `PENDENTE_VALIDACAO_COMERCIAL`.
+
 ## Combos personalizáveis — KSEL-006, CAT-008 e PRICE-006 (2026-12-23)
 
 **Implementado:** migration `0018_combos.sql` (`products.kind`, `modifiers.component_variant_id`,

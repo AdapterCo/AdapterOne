@@ -21,6 +21,11 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
           <h1>Produtos, preços e estoque</h1>
           <p>Preço e estoque são por loja. O dispositivo recebe um catálogo assinado; o servidor sempre recalcula o preço.</p>
         </div>
+        {b && <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
+          <Link href={`/catalog/import?branch=${b.id}`}>Importar planilha</Link>
+          {/* Plain link: a file download, never prefetched. */}
+          <a href={`/catalog/export?branch=${b.id}`} download>Exportar CSV</a>
+        </div>}
         {branches.length > 1 && (
           <form method="get" className="inline">
             <div className="field"><label htmlFor="branch">Loja</label>

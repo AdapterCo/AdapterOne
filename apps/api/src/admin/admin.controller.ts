@@ -1,12 +1,13 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import {
-  BranchCreateRequest, CategoryUpsert, CouponCreateRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
+  BranchCreateRequest, CatalogImportRequest, CategoryUpsert, CouponCreateRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
   ModifierCreateRequest, ModifierGroupCreateRequest, MultibuyOfferCreateRequest, QuantityDiscountCreateRequest, PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import type { FastifyRequest } from 'fastify';
 import { AuditService } from '../audit/audit.service.js';
 import { AdminGuard } from '../auth/guards.js';
 import { Principal, Roles, type TenantAdmin } from '../auth/principal.js';
+import { CatalogImportService } from '../catalog/catalog-import.service.js';
 import { CatalogService } from '../catalog/catalog.service.js';
 import { parse, uuidParam } from '../common/validation.js';
 import { notFound } from '../common/errors.js';
@@ -41,6 +42,7 @@ export class AdminController {
     private readonly payments: PaymentsService,
     private readonly audit: AuditService,
     private readonly coupons: CouponsService,
+    private readonly imports: CatalogImportService,
   ) {}
 
   // ---------- coupons (KEND-002, PRICE-005, PRICE-009) ----------
@@ -120,6 +122,17 @@ export class AdminController {
   @Post('categories') @Roles('OWNER', 'MANAGER')
   createCategory(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
     return this.catalog.createCategory(p, parse(CategoryUpsert, b), String(r.id));
+  }
+
+  // ---------- batch import/export (CAT-004) ----------
+  @Post('catalog/import') @HttpCode(200) @Roles('OWNER', 'MANAGER')
+  importCatalog(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.imports.run(p, parse(CatalogImportRequest, b), String(r.id));
+  }
+
+  @Get('catalog/export') @Roles('OWNER', 'MANAGER')
+  exportCatalog(@Principal() p: TenantAdmin, @Query('branchId') branchId: string, @Req() r: FastifyRequest) {
+    return this.imports.export(p, uuidParam(branchId), String(r.id));
   }
 
   @Get('products') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
