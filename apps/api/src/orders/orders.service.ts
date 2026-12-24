@@ -568,6 +568,21 @@ export class OrdersService {
   }
 
   // ---------- admin ----------
+  /** ANA-001/PLAT-011: "today" is the business day of each store, in its own timezone. */
+  async overview(p: TenantAdmin) {
+    return this.db.tx({ tenantId: p.tenantId }, async c => {
+      const r = (await c.query(
+        `SELECT count(*)::int AS paid, COALESCE(sum(o.total_minor), 0)::float8 AS revenue,
+           (SELECT count(*)::int FROM incidents WHERE status = 'OPEN') AS incidents
+         FROM orders o JOIN branches b ON b.tenant_id = o.tenant_id AND b.id = o.branch_id
+         WHERE o.status = 'PAID' AND o.business_date = (now() AT TIME ZONE b.timezone)::date`)).rows[0];
+      return {
+        paidOrders: r.paid as number, revenueMinor: r.revenue as number,
+        averageTicketMinor: r.paid ? Math.round(r.revenue / r.paid) : null, openIncidents: r.incidents as number,
+      };
+    });
+  }
+
   async adminList(p: TenantAdmin, status?: string) {
     return this.db.tx({ tenantId: p.tenantId }, async c => {
       const rows = (await c.query(

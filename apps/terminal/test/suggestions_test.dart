@@ -136,6 +136,31 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('idle: typing on the system keyboard counts, in the search and in a window', (tester) async {
+    await start(tester);
+    Future<void> typeFor(Finder field) async {
+      await tester.showKeyboard(field);
+      for (var i = 1; i <= 4; i++) {
+        await tester.pump(const Duration(seconds: 40));
+        tester.testTextInput.enterText('b' * i);
+        await tester.pump();
+      }
+    }
+    await tester.tap(find.byTooltip('Adicionar observação'));
+    await tester.pumpAndSettle();
+    await typeFor(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)));
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Cancelar')));
+    await tester.pumpAndSettle();
+    await typeFor(find.byType(TextField).first);
+    expect(find.text('Toque para começar'), findsNothing);
+    // Stopping still ends the session.
+    await tester.pump(const Duration(seconds: 91));
+    await tester.pumpAndSettle();
+    expect(find.text('Toque para começar'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('idle: a touch inside a window counts; an abandoned window closes with the cart', (tester) async {
     await start(tester);
     await tester.tap(find.byTooltip('Adicionar observação'));

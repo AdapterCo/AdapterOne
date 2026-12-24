@@ -33,17 +33,18 @@ jobs:
       - name: Dependency audit (SCA)
         run: pnpm audit --prod --audit-level high
 
-  totem:
+  terminal:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: apps/totem
+        working-directory: apps/terminal
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.41.9
           cache: true
       - run: flutter pub get
       - run: flutter analyze

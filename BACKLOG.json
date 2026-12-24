@@ -1,7 +1,7 @@
 {
   "product": "Adapter One",
   "version": "1.0",
-  "date": "2026-12-20",
+  "date": "2026-12-24",
   "state": "SPECIFICATION_NOT_PRODUCTION",
   "phase_titles": {
     "F1": "Fundação local (protótipo já entregue)",
@@ -28,84 +28,141 @@
           "description": "SaaS multiempresa com isolamento de dados, configuração e credenciais por empresa.",
           "phase": "F2",
           "module": "One Core / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Dados isolados por empresa; ainda não há conta/credencial de pagamento por empresa",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PLAT-002",
           "description": "Cadastro, administração e personalização individual de filiais, franquias e redes.",
           "phase": "F2",
           "module": "One Core / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Lojas existem; franquias e redes não",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PLAT-003",
           "description": "Habilitação de módulos por empresa, filial e plano, validada no backend.",
           "phase": "F2",
           "module": "One Core / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "PENDENTE_VALIDACAO_COMERCIAL",
+          "note": "Sem módulos ou planos no servidor"
         },
         {
           "id": "PLAT-004",
           "description": "Modos operacionais Kiosk (autoatendimento cliente sem login pessoal) e POS (funcionário identificado), com catálogo, pedido, estoque e pagamento unificados.",
           "phase": "F2",
           "module": "One Core / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "note": "Totem e caixa compartilham catálogo, pedido e estoque",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PLAT-005",
           "description": "Atendimento a fast-food, supermercados, cafeterias, padarias, lojas, sorveterias, açougues, conveniências, distribuidoras, bares, pizzarias, restaurantes, barbearias, estacionamentos e serviços.",
           "phase": "F2",
           "module": "One Core / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Atende alimentação e varejo simples; sem serviços, peso ou agenda",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PLAT-006",
           "description": "Farmácias e segmentos regulados somente após validação de restrições específicas.",
           "phase": "F2",
           "module": "One Core / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "note": "Exige validação do segmento",
+          "blocked": {
+            "reason": "Exige validação do segmento",
+            "dependency": "Emissor fiscal e especialista por segmento/UF, a escolher pelo proprietário",
+            "safeAlternative": "Nenhum documento fiscal é emitido; o sistema não alega validade fiscal",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "PLAT-007",
           "description": "Identidade visual original Adapter One; temas por cliente, sem copiar marcas concorrentes.",
           "phase": "F2",
           "module": "One Core / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Identidade própria aplicada; sem tema por cliente",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PLAT-008",
           "description": "Aplicações Flutter Windows e Android, com painel Next.js e API NestJS.",
           "phase": "F2",
           "module": "One Core / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "note": "Windows e Android em versão de teste, painel e API",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PLAT-009",
           "description": "Recebimento financeiro direto no estabelecimento, não custódia Adapter Co; mensalidade SaaS independente das vendas.",
           "phase": "F2",
           "module": "One Core / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "note": "Depende do credenciamento com o provedor",
+          "blocked": {
+            "reason": "Depende do credenciamento com o provedor",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "PLAT-010",
           "description": "Configuração multiunidade, configurações por canal e regras específicas de segmento.",
           "phase": "F2",
           "module": "One Core / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Horário, preço e canal por loja; sem regras por segmento",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PLAT-011",
           "description": "Suporte PT-BR, internacionalização futura, valores BRL em centavos inteiros, data UTC e apresentação no fuso da filial.",
           "phase": "F2",
           "module": "One Core / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "O dia segue o fuso da loja; o painel exibe horários sempre no de Brasília",
+          "evidence": [
+            "apps/api/test/incidents.test.ts",
+            "docs/adr/0031-encerramento-de-incidentes.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PLAT-012",
           "description": "Nenhum ESP32, MQTT, GPIO, relé, sensor de máquina ou firmware de acionamento.",
           "phase": "F2",
           "module": "One Core / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "note": "Nenhum uso no código",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         }
       ],
       "acceptance": "Dois tenants com filiais e configuração diferente; modo kiosk e PDV compartilham pedido/estoque sem acesso cruzado. Feature gate do servidor; revisar requisitos regulados e identidade."
@@ -121,63 +178,105 @@
           "description": "Tela de boas-vindas e início de atendimento.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "note": "Tela inicial",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KUI-002",
           "description": "Modo de atração com imagens e vídeos durante inatividade.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Tela inicial sem imagens nem vídeos",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KUI-003",
           "description": "Personalização visual com marca do estabelecimento e temas personalizados.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "PENDENTE_VALIDACAO_COMERCIAL",
+          "note": "Só o nome da empresa muda"
         },
         {
           "id": "KUI-004",
           "description": "Orientação vertical e horizontal, responsividade e touch.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Layout se adapta; não testado em 1080x1920 nem em totem físico",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KUI-005",
           "description": "Seleção de idioma e acessibilidade.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Aumento de texto; sem outros idiomas",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KUI-006",
           "description": "Navegação por categorias e busca de produtos.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KUI-007",
           "description": "Produtos em destaque, mais vendidos e em promoção.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/price-promotions.test.ts",
+            "apps/api/test/product-featured.test.ts",
+            "docs/adr/0011-destaques-e-mais-pedidos.md",
+            "docs/adr/0012-precos-promocionais.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KUI-008",
           "description": "Sugestão de produtos adicionais e recomendações de combos.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/related.test.ts",
+            "apps/terminal/test/suggestions_test.dart",
+            "docs/adr/0029-sugestoes-de-produtos.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KUI-009",
           "description": "Modo de acessibilidade, aumento de texto, contraste, foco e instruções visuais.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Texto maior e leitor de tela; sem alto contraste",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         }
       ],
       "acceptance": "Teste touch/teclado, retrato/paisagem, acessibilidade, tema e idioma; mídia não obstrui checkout; conteúdo real e autorizado."
@@ -193,63 +292,109 @@
           "description": "Adicionar e remover itens do carrinho.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KSEL-002",
           "description": "Alterar quantidades.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KSEL-003",
           "description": "Selecionar variações, tamanhos e sabores.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "note": "Cada variação é um cartão; não conferido em aparelho",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KSEL-004",
           "description": "Adicionar e remover ingredientes autorizados.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/modifiers.test.ts",
+            "docs/adr/0014-adicionais-e-ingredientes.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KSEL-005",
           "description": "Informar observações por item/pedido.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/order-notes.test.ts",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KSEL-006",
           "description": "Montar combos personalizados com regras de componentes e limites.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/combos.test.ts",
+            "docs/adr/0018-leve-x-pague-y.md",
+            "docs/adr/0020-combos.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KSEL-007",
           "description": "Exibir informações nutricionais cadastradas, sem inferir dados.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/product-info.test.ts",
+            "docs/adr/0009-informacao-ao-consumidor.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KSEL-008",
           "description": "Exibir alergênicos cadastrados e destacar avisos reais.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/product-info.test.ts",
+            "docs/adr/0009-informacao-ao-consumidor.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KSEL-009",
           "description": "Exibir disponibilidade em tempo real e bloquear indisponíveis.",
           "phase": "F3",
           "module": "One Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Servidor bloqueia na hora; a tela pode levar até 5 min",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         }
       ],
       "acceptance": "Testar regras válidas/inválidas de variantes, adicionais, disponibilidade, preço e informação cadastrada; servidor rejeita combinações inválidas."
@@ -265,14 +410,24 @@
           "description": "Revisar carrinho e total calculado pelo servidor.",
           "phase": "F3",
           "module": "One Kiosk / Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KEND-002",
           "description": "Aplicar cupons válidos.",
           "phase": "F3",
           "module": "One Kiosk / Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/coupons.test.ts",
+            "docs/adr/0008-cupons.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KEND-003",
@@ -286,35 +441,59 @@
           "description": "Selecionar consumo no local ou retirada.",
           "phase": "F3",
           "module": "One Kiosk / Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/order-notes.test.ts",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KEND-005",
           "description": "Selecionar forma de pagamento disponível.",
           "phase": "F3",
           "module": "One Kiosk / Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "note": "Lista vem do servidor",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KEND-006",
           "description": "Pagar no Pin Pad ou Pix via integração habilitada e homologada (simulação antes da F4).",
           "phase": "F3",
           "module": "One Kiosk / Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "note": "Só simulador",
+          "blocked": {
+            "reason": "Só simulador",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "KEND-007",
           "description": "Acompanhar status financeiro real, sem sucesso prematuro.",
           "phase": "F3",
           "module": "One Kiosk / Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KEND-008",
           "description": "Exibir número de atendimento e QR Code do pedido (não QR de pagamento).",
           "phase": "F3",
           "module": "One Kiosk / Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Mostra o número; sem QR do pedido",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KEND-009",
@@ -328,14 +507,22 @@
           "description": "Encaminhar pedido confirmado à produção/entrega automaticamente.",
           "phase": "F3",
           "module": "One Kiosk / Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Evento de pedido pago é gravado, mas nada o consome",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "KEND-011",
           "description": "Reinicializar sessão com segurança após confirmação, entrega de comprovante ou conclusão segura; não abandonar pagamento pendente.",
           "phase": "F3",
           "module": "One Kiosk / Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         }
       ],
       "acceptance": "E2E carrinho → pedido → tentativa simulada/real homologada → comprovante → reset seguro; timeout, recusa e pendência não geram sucesso."
@@ -351,42 +538,66 @@
           "description": "Login individual de operador e seleção autorizada de filial/turno.",
           "phase": "F3",
           "module": "One POS",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Login individual; a loja é fixa pelo equipamento",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "POS-002",
           "description": "Abrir e fechar turno.",
           "phase": "F3",
           "module": "One POS",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "POS-003",
           "description": "Selecionar produtos/serviços por catálogo, nome, SKU, código interno ou código de barras.",
           "phase": "F3",
           "module": "One POS",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "POS-004",
           "description": "Leitura de código de barras com scanner.",
           "phase": "F3",
           "module": "One POS",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Funciona por teclado; sem teste com leitor físico",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "POS-005",
           "description": "Carrinho, quantidades, adicionar/remover/cancelar itens.",
           "phase": "F3",
           "module": "One POS",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "POS-006",
           "description": "Descontos por produto e pedido, acréscimos autorizados, promoções e cupons.",
           "phase": "F3",
           "module": "One POS",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Promoções e cupons; sem desconto ou acréscimo manual autorizado",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "POS-007",
@@ -400,14 +611,24 @@
           "description": "Suspender venda e recuperar venda suspensa, sem suspender pagamento incerto.",
           "phase": "F3",
           "module": "One POS",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/suspended-sales.test.ts",
+            "docs/adr/0023-vendas-suspensas.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "POS-009",
           "description": "Cancelar pedidos conforme estado.",
           "phase": "F3",
           "module": "One POS",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Cancela só antes do pagamento",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "POS-010",
@@ -428,14 +649,26 @@
           "description": "Consultar vendas anteriores conforme permissão.",
           "phase": "F3",
           "module": "One POS",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "note": "Só as próprias vendas",
+          "evidence": [
+            "apps/api/test/operator-sales.test.ts",
+            "docs/adr/0024-minhas-vendas-e-atalhos.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "POS-013",
           "description": "Atalhos de teclado e interface touch.",
           "phase": "F3",
           "module": "One POS",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/adr/0024-minhas-vendas-e-atalhos.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         }
       ],
       "acceptance": "E2E operador autorizado, scan/busca, desconto aprovado, suspensão, troca e devolução; rejeitar acesso sem permissão e duplicidade."
@@ -451,21 +684,34 @@
           "description": "Registrar abertura, encerramento e operador responsável.",
           "phase": "F3",
           "module": "One POS",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "SHIFT-002",
           "description": "Resumo de vendas por turno e totalização por forma de pagamento.",
           "phase": "F3",
           "module": "One POS",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/staff-shifts.test.ts",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "SHIFT-003",
           "description": "Conferência de divergências e histórico de operadores.",
           "phase": "F3",
           "module": "One POS",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Lista de turnos; sem conferência de divergências",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "SHIFT-004",
@@ -525,28 +771,51 @@
           "description": "Cartão de crédito e débito.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "note": "Só simulador",
+          "blocked": {
+            "reason": "Só simulador",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "PMETH-002",
           "description": "Aproximação NFC como capacidade do cartão e do Pin Pad, não meio financeiro distinto.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "PMETH-003",
           "description": "Pix via TEF e Pix direto via API bancária ou PSP (dois adapters conforme contratos).",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "PMETH-004",
           "description": "Exibir métodos disponíveis por terminal/conta, desabilitar indisponíveis.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Métodos por ambiente, não por terminal ou conta",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         }
       ],
       "acceptance": "Matriz de capacidades por dispositivo; somente métodos homologados habilitados, teste com cada método e recuperação."
@@ -562,7 +831,13 @@
           "description": "Parcelamento quando autorizado e com valor/condições confirmados.",
           "phase": "F9",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "PMEXT-002",
@@ -583,7 +858,13 @@
           "description": "Vouchers conforme suporte e contrato do fornecedor.",
           "phase": "F9",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         }
       ],
       "acceptance": "Cobertura de saldo, combinação, parcelamento e voucher; nunca liquidar pedido parcialmente pago, tratar reversões/compensações."
@@ -599,28 +880,44 @@
           "description": "Criar intenção de pagamento com identificador único, ordem, valor, moeda, filial, terminal e conta.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Falta a conta recebedora",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PAY-002",
           "description": "Associar cada tentativa ao pedido e preservar histórico.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PAY-003",
           "description": "Consultar status financeiro e recuperar transação por referência conforme contrato.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Só com simulador",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PAY-004",
           "description": "Confirmar pagamento e distinguir autorização/confirmado quando exigido.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Estados prontos; só com simulador",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PAY-005",
@@ -641,42 +938,61 @@
           "description": "Desfazimento conforme TEF; distinguir cancelamento, reversão e estorno.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "PENDENTE_VALIDACAO_COMERCIAL",
+          "note": "Estados previstos, sem operação"
         },
         {
           "id": "PAY-008",
           "description": "Tratar recusado e indeterminado; bloquear repetição quando incerto.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PAY-009",
           "description": "Recuperar após falha de rede, crash e reinicialização.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PAY-010",
           "description": "Tratar Pix tardio após expiração, valor divergente e duplicado como exceções.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Pagamento tardio vira incidente; valor divergente não é tratado",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PAY-011",
           "description": "Prevenir cobranças duplicadas, com idempotência e persistência antes do efeito externo.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PAY-012",
           "description": "Registrar referências financeiras autorizadas, códigos sanitizados e comprovação.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Referências guardadas; sem comprovante real",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PAY-013",
@@ -690,28 +1006,53 @@
           "description": "Conciliação financeira com dados autorizados do provedor.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "PAY-015",
           "description": "Registrar valor bruto, taxas, líquido, data e previsões quando provedor fornecer.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "PAY-016",
           "description": "Identificar divergências, fila de incidentes e resolução autorizada.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Incidentes se encerram pela resposta do provedor ou com anotação; valor divergente não é detectado",
+          "evidence": [
+            "apps/api/test/incidents.test.ts",
+            "docs/adr/0031-encerramento-de-incidentes.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PAY-017",
           "description": "Gestão de contestações e chargebacks conforme informação do fornecedor.",
           "phase": "F4",
           "module": "One Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         }
       ],
       "acceptance": "Executar matriz de falhas financeira, double click, crash, timeout, webhook replay/tardio, estorno, divergência e conciliação."
@@ -727,14 +1068,28 @@
           "description": "PayGo primeira integração candidata; verificar SDK, autorização comercial, homologação e unattended.",
           "phase": "F4",
           "module": "One Pay / Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "note": "Falta kit, contrato e homologação",
+          "blocked": {
+            "reason": "Falta kit, contrato e homologação",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "PROV-002",
           "description": "Gertec PPC930 USB modelo de referência candidato; validar SKU/firmware e plataforma.",
           "phase": "F4",
           "module": "One Pay / Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "note": "Falta equipamento e homologação",
+          "blocked": {
+            "reason": "Falta equipamento e homologação",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "PROV-003",
@@ -748,7 +1103,8 @@
           "description": "Seleção de fornecedor por empresa/filial/terminal conforme capacidades e contratos.",
           "phase": "F4",
           "module": "One Pay / Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "PENDENTE_VALIDACAO_COMERCIAL",
+          "note": "Um provedor por ambiente"
         },
         {
           "id": "PROV-005",
@@ -762,14 +1118,24 @@
           "description": "Recebimento direto do cliente na conta contratada; validação de recebedor.",
           "phase": "F4",
           "module": "One Pay / Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "PROV-007",
           "description": "Suporte a múltiplos provedores via contrato extensível; sem dependência do Mercado Pago.",
           "phase": "F4",
           "module": "One Pay / Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Contrato extensível pronto; nenhum provedor real",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         }
       ],
       "acceptance": "Credenciamento de duas empresas, conta correta, credencial revogada e evidência de homologação unattended no hardware/SO utilizados."
@@ -785,14 +1151,26 @@
           "description": "SiTef e Cappta candidatos, além de outros TEFs, bancos e instituições de pagamento conforme contratos.",
           "phase": "F9",
           "module": "One Pay / Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "PROVX-002",
           "description": "Split de pagamentos/comissionamento por parceiro financeiro autorizado, sem custódia pela Adapter Co e somente após aprovação específica.",
           "phase": "F9",
           "module": "One Pay / Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         }
       ],
       "acceptance": "Adapter contract test + certificação/contrato por fornecedor; evidência financeira do split, sem custódia."
@@ -894,35 +1272,63 @@
           "description": "Cadastro de empresas, CNPJ, dados comerciais e endereços.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/company.test.ts",
+            "docs/adr/0030-dados-cadastrais.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "MORG-002",
           "description": "Configurações operacionais e horários de funcionamento.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Horários; sem feriados",
+          "evidence": [
+            "apps/api/test/branch-hours.test.ts",
+            "docs/adr/0026-horario-de-funcionamento.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "MORG-003",
           "description": "Cadastro de filiais, múltiplas unidades e franquias.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Várias lojas; sem franquias nem desativação",
+          "evidence": [
+            "apps/api/test/company.test.ts",
+            "docs/adr/0030-dados-cadastrais.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "MORG-004",
           "description": "Configuração individual por unidade, disponibilidade e política operacional.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Horário, preço e estoque por loja; sem política operacional",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "MORG-005",
           "description": "Gestão de canais, estabelecimentos, terminais e vínculos.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Lojas e terminais; sem estabelecimentos de pagamento",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         }
       ],
       "acceptance": "CRUD autorizado; validação de vínculo, filial e horário, audit e isolamento."
@@ -938,77 +1344,149 @@
           "description": "Cadastro de produtos e serviços.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Produtos e combos; sem o tipo serviço",
+          "evidence": [
+            "apps/api/test/catalog-edit.test.ts",
+            "docs/adr/0027-edicao-do-catalogo.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "CAT-002",
           "description": "Categorias, subcategorias e marcas.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Só categorias",
+          "evidence": [
+            "apps/api/test/catalog-edit.test.ts",
+            "docs/adr/0027-edicao-do-catalogo.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "CAT-003",
           "description": "SKU, código de barras e código interno.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "SKU e código de barras; sem código interno separado",
+          "evidence": [
+            "apps/api/test/catalog-edit.test.ts",
+            "docs/adr/0027-edicao-do-catalogo.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "CAT-004",
           "description": "Importação em lote e exportação de produtos, com pré-validação, relatório de erros e auditoria.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "note": "CSV",
+          "evidence": [
+            "apps/api/test/catalog-import.test.ts",
+            "docs/adr/0021-importacao-de-catalogo.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "CAT-005",
           "description": "Fotos, descrições e unidade de medida.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Falta unidade de medida",
+          "evidence": [
+            "apps/api/test/product-images.test.ts",
+            "docs/adr/0022-foto-do-produto.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "CAT-006",
           "description": "Custo, preço de venda e margem de lucro.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Só preço de venda",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "CAT-007",
           "description": "Variantes de produtos e grade de tamanhos e cores.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Variações; sem grade de tamanho e cor",
+          "evidence": [
+            "apps/api/test/catalog-edit.test.ts",
+            "docs/adr/0027-edicao-do-catalogo.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "CAT-008",
           "description": "Kits, combos, regras de composição e adicionais.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/combos.test.ts",
+            "docs/adr/0020-combos.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "CAT-009",
           "description": "Ficha técnica e produtos relacionados.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Produtos relacionados; sem ficha técnica",
+          "evidence": [
+            "apps/api/test/related.test.ts",
+            "docs/adr/0029-sugestoes-de-produtos.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "CAT-010",
           "description": "Ativação/desativação sem apagar histórico.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/catalog-edit.test.ts",
+            "docs/adr/0027-edicao-do-catalogo.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "CAT-011",
           "description": "Disponibilidade por horário, filial e canal.",
           "phase": "F2",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/product-availability.test.ts",
+            "docs/adr/0010-disponibilidade-por-canal-e-horario.md",
+            "docs/adr/0016-happy-hour.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         }
       ],
       "acceptance": "CRUD + importação com prévia/erros, variantes e fotos autorizadas; inativação preserva snapshot histórico."
@@ -1024,70 +1502,142 @@
           "description": "Tabelas de preço por filial e canal.",
           "phase": "F3",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Preço por loja; não por canal",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PRICE-002",
           "description": "Preços promocionais e agendamento de alterações.",
           "phase": "F3",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/price-changes.test.ts",
+            "apps/api/test/price-promotions.test.ts",
+            "docs/adr/0008-cupons.md",
+            "docs/adr/0011-destaques-e-mais-pedidos.md",
+            "docs/adr/0012-precos-promocionais.md",
+            "docs/adr/0013-mudancas-de-preco-agendadas.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PRICE-003",
           "description": "Descontos por quantidade e progressivos.",
           "phase": "F3",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/quantity-discounts.test.ts",
+            "docs/adr/0008-cupons.md",
+            "docs/adr/0015-desconto-por-quantidade.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PRICE-004",
           "description": "Regras de promoção e histórico de alterações com aprovação de mudança de preço.",
           "phase": "F3",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Regras prontas; sem aprovação de mudança",
+          "evidence": [
+            "docs/adr/0008-cupons.md",
+            "docs/adr/0013-mudancas-de-preco-agendadas.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PRICE-005",
           "description": "Cupons percentuais ou em valor fixo.",
           "phase": "F3",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/coupons.test.ts",
+            "docs/adr/0008-cupons.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PRICE-006",
           "description": "Compre X e leve Y, combos promocionais.",
           "phase": "F3",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/multibuy-offers.test.ts",
+            "docs/adr/0008-cupons.md",
+            "docs/adr/0015-desconto-por-quantidade.md",
+            "docs/adr/0016-happy-hour.md",
+            "docs/adr/0018-leve-x-pague-y.md",
+            "docs/adr/0020-combos.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PRICE-007",
           "description": "Happy hour e promoções por horário.",
           "phase": "F3",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/price-promotions.test.ts",
+            "docs/adr/0008-cupons.md",
+            "docs/adr/0016-happy-hour.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PRICE-008",
           "description": "Campanhas sazonais.",
           "phase": "F3",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Dá para usar promoções com data; sem campanha",
+          "evidence": [
+            "docs/adr/0016-happy-hour.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PRICE-009",
           "description": "Limites de uso, início/fim, elegibilidade e exclusividade para autoatendimento.",
           "phase": "F3",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Falta limite por cliente",
+          "evidence": [
+            "apps/api/test/coupons.test.ts",
+            "docs/adr/0008-cupons.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PRICE-010",
           "description": "Regras de acumulação, precedência e prevenção de manipulação com cálculo autoritativo.",
           "phase": "F3",
           "module": "One Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Ordem fixa no código",
+          "evidence": [
+            "apps/api/test/coupons.test.ts",
+            "docs/adr/0008-cupons.md",
+            "docs/adr/0012-precos-promocionais.md",
+            "docs/adr/0015-desconto-por-quantidade.md",
+            "docs/adr/0018-leve-x-pague-y.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         }
       ],
       "acceptance": "Testar vigência, fuso, precedência, concorrência, arredondamento e elegibilidade de cupom; cliente não altera total."
@@ -1103,21 +1653,32 @@
           "description": "Estoque por produto e filial, múltiplos depósitos.",
           "phase": "F6",
           "module": "One Stock",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Por loja; sem depósitos",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "INV-002",
           "description": "Entradas e saídas de mercadorias.",
           "phase": "F6",
           "module": "One Stock",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Só ajuste com motivo",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "INV-003",
           "description": "Reserva durante venda, baixa automática confirmada e liberação segura das canceladas.",
           "phase": "F6",
           "module": "One Stock",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "INV-004",
@@ -1131,7 +1692,11 @@
           "description": "Inventário físico, ajustes autorizados e histórico de movimentações.",
           "phase": "F6",
           "module": "One Stock",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Movimentos gravados, sem tela nem inventário",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "INV-006",
@@ -1159,7 +1724,11 @@
           "description": "Custo médio de estoque e trilha de movimentações.",
           "phase": "F6",
           "module": "One Stock",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Trilha gravada; sem custo médio",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         }
       ],
       "acceptance": "Ledger e saldo reconciliam; teste de dupla reserva, transferência, ajuste, validade e expiração segura; sem saldo negativo injustificado."
@@ -1319,7 +1888,13 @@
           "description": "Conciliação bancária, cartões e Pix.",
           "phase": "F6",
           "module": "One Finance / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "FIN-009",
@@ -1363,49 +1938,91 @@
           "description": "Integração com emissores fiscais contratados.",
           "phase": "F7",
           "module": "One Fiscal",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Emissor fiscal e especialista por segmento/UF, a escolher pelo proprietário",
+            "safeAlternative": "Nenhum documento fiscal é emitido; o sistema não alega validade fiscal",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "FISC-004",
           "description": "Emissão de NFC-e, NF-e e NFS-e conforme atividade, UF, município e habilitação.",
           "phase": "F7",
           "module": "One Fiscal",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Emissor fiscal e especialista por segmento/UF, a escolher pelo proprietário",
+            "safeAlternative": "Nenhum documento fiscal é emitido; o sistema não alega validade fiscal",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "FISC-005",
           "description": "Consulta e cancelamento de documentos conforme regras do emissor.",
           "phase": "F7",
           "module": "One Fiscal",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Emissor fiscal e especialista por segmento/UF, a escolher pelo proprietário",
+            "safeAlternative": "Nenhum documento fiscal é emitido; o sistema não alega validade fiscal",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "FISC-006",
           "description": "Contingência fiscal quando aplicável e homologada.",
           "phase": "F7",
           "module": "One Fiscal",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Emissor fiscal e especialista por segmento/UF, a escolher pelo proprietário",
+            "safeAlternative": "Nenhum documento fiscal é emitido; o sistema não alega validade fiscal",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "FISC-007",
           "description": "Armazenamento seguro de XML, exportação e envio ao consumidor.",
           "phase": "F7",
           "module": "One Fiscal",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Emissor fiscal e especialista por segmento/UF, a escolher pelo proprietário",
+            "safeAlternative": "Nenhum documento fiscal é emitido; o sistema não alega validade fiscal",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "FISC-008",
           "description": "Emissão de segunda via e integração contábil.",
           "phase": "F7",
           "module": "One Fiscal",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Emissor fiscal e especialista por segmento/UF, a escolher pelo proprietário",
+            "safeAlternative": "Nenhum documento fiscal é emitido; o sistema não alega validade fiscal",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "FISC-009",
           "description": "Alertas de falhas fiscais, retentativa idempotente e atualização de regras.",
           "phase": "F7",
           "module": "One Fiscal",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Emissor fiscal e especialista por segmento/UF, a escolher pelo proprietário",
+            "safeAlternative": "Nenhum documento fiscal é emitido; o sistema não alega validade fiscal",
+            "reviewDate": "2027-01-31"
+          }
         }
       ],
       "acceptance": "Validar emissor por segmento/UF/município, rejeição, contingência quando suportada, consulta, cancelamento e XML com acesso protegido."
@@ -1421,28 +2038,51 @@
           "description": "Cadastro de colaboradores, operadores, gerentes, supervisores e administradores.",
           "phase": "F2",
           "module": "One Manager / Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/team.test.ts",
+            "docs/adr/0028-equipe-do-painel.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "STAFF-002",
           "description": "Associação a uma ou mais filiais, cargos, horários e turnos.",
           "phase": "F2",
           "module": "One Manager / Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Operador por loja; sem cargo, horário ou acesso por loja no painel",
+          "evidence": [
+            "docs/adr/0028-equipe-do-painel.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "STAFF-003",
           "description": "Ativar/bloquear usuários e revogar sessões.",
           "phase": "F2",
           "module": "One Manager / Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/staff-shifts.test.ts",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "STAFF-004",
           "description": "Perfis proprietário, gerente, supervisor, operador, cozinha, estoquista, financeiro, contador e auditor.",
           "phase": "F2",
           "module": "One Manager / Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Proprietário, gerente, supervisor e operador",
+          "evidence": [
+            "apps/api/test/team.test.ts",
+            "docs/adr/0028-equipe-do-painel.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "STAFF-005",
@@ -1544,7 +2184,14 @@
           "description": "Dashboard: faturamento, pedidos, ticket médio e margem bruta.",
           "phase": "F6",
           "module": "One Analytics",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Faturamento, pedidos e ticket médio do dia; sem margem",
+          "evidence": [
+            "apps/api/test/incidents.test.ts",
+            "docs/adr/0031-encerramento-de-incidentes.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "ANA-002",
@@ -1637,28 +2284,42 @@
           "description": "Cadastro de equipamentos, identificação única, nome e localização.",
           "phase": "F2",
           "module": "One Cloud / Guard / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Sem localização",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "DEV-002",
           "description": "Vincular empresa/filial e configurar modo POS ou Kiosk.",
           "phase": "F2",
           "module": "One Cloud / Guard / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "DEV-003",
           "description": "Ativação por código temporário, único e revogável.",
           "phase": "F2",
           "module": "One Cloud / Guard / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Código único de 30 min; não dá para cancelar antes",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "DEV-004",
           "description": "Registro de versões, online/offline com última comunicação e monitoramento remoto.",
           "phase": "F2",
           "module": "One Cloud / Guard / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "DEV-005",
@@ -1672,7 +2333,11 @@
           "description": "Publicar catálogos, snapshots versionados e configuração entre sessões seguras.",
           "phase": "F2",
           "module": "One Cloud / Guard / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Catálogo versionado e assinado; configuração sem versão",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "DEV-007",
@@ -1686,14 +2351,23 @@
           "description": "Modo manutenção e bloqueio remoto autorizado.",
           "phase": "F2",
           "module": "One Cloud / Guard / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "apps/api/test/device-maintenance.test.ts",
+            "docs/adr/0025-modo-manutencao.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "DEV-009",
           "description": "Revogar credenciais e restringir comandos remotos.",
           "phase": "F2",
           "module": "One Cloud / Guard / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "DEV-010",
@@ -1707,14 +2381,19 @@
           "description": "Monitorar falhas e recuperar após reinicialização.",
           "phase": "F2",
           "module": "One Cloud / Guard / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Recupera pedido aberto ao reiniciar; não monitora falhas",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "DEV-012",
           "description": "Modo kiosk com acesso restrito ao sistema operacional e saída autenticada.",
           "phase": "F2",
           "module": "One Cloud / Guard / Manager",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "PENDENTE_VALIDACAO_COMERCIAL",
+          "note": "O sistema operacional do totem não é bloqueado"
         }
       ],
       "acceptance": "Enrollment único, revogação, publicação versionada, heartbeat e atualização/rollback seguro com venda em andamento."
@@ -1730,14 +2409,24 @@
           "description": "Pin Pad Gertec PPC930 via TEF homologado, ativação real somente F4.",
           "phase": "F3",
           "module": "One Connect / POS / Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "PERI-002",
           "description": "Leitor de código de barras via USB HID; validar hardware e sufixo Enter.",
           "phase": "F3",
           "module": "One Connect / POS / Kiosk",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Sem teste com leitor físico",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "PERI-003",
@@ -1811,7 +2500,10 @@
           "description": "API REST documentada, OpenAPI e versionamento.",
           "phase": "F2",
           "module": "One Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "API-002",
@@ -1825,21 +2517,35 @@
           "description": "Importação/exportação de dados autorizados.",
           "phase": "F2",
           "module": "One Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Só catálogo em CSV",
+          "evidence": [
+            "docs/adr/0021-importacao-de-catalogo.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "API-004",
           "description": "Eventos de venda, pagamento, estoque e produção.",
           "phase": "F2",
           "module": "One Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Eventos de pedido gravados, sem entrega",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "API-005",
           "description": "Monitoramento, logs sanitizados, fila de falhas e retentativas controladas.",
           "phase": "F2",
           "module": "One Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Logs reduzidos; sem fila de falhas",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "API-006",
@@ -1862,35 +2568,65 @@
           "description": "Plataformas de e-commerce e ERPs.",
           "phase": "F9",
           "module": "One Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Escolha do parceiro, contrato e credenciais",
+            "safeAlternative": "Nenhuma integração externa ativa",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "EXT-002",
           "description": "Sistemas contábeis e emissores fiscais.",
           "phase": "F9",
           "module": "One Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Escolha do parceiro, contrato e credenciais",
+            "safeAlternative": "Nenhuma integração externa ativa",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "EXT-003",
           "description": "Bancos e PSPs (primeira integração real F4).",
           "phase": "F9",
           "module": "One Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Escolha do parceiro, contrato e credenciais",
+            "safeAlternative": "Nenhuma integração externa ativa",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "EXT-004",
           "description": "WhatsApp e e-mail.",
           "phase": "F9",
           "module": "One Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Escolha do parceiro, contrato e credenciais",
+            "safeAlternative": "Nenhuma integração externa ativa",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "EXT-005",
           "description": "Plataformas de delivery e sistemas de reservas.",
           "phase": "F9",
           "module": "One Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Escolha do parceiro, contrato e credenciais",
+            "safeAlternative": "Nenhuma integração externa ativa",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "EXT-006",
@@ -1962,7 +2698,11 @@
           "description": "Gerenciamento de cupons e campanhas, desempenho e personalização por filial.",
           "phase": "F9",
           "module": "One Manager / Connect",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Cupons; sem campanhas nem desempenho",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "MKT-009",
@@ -2069,7 +2809,8 @@
           "description": "Sem capacidade de aprovar pagamentos, alterar preços, realizar estornos ou movimentar finanças autonomamente; controle humano e escopo autorizado.",
           "phase": "F9",
           "module": "One AI",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "PENDENTE_VALIDACAO_COMERCIAL",
+          "note": "Regra a aplicar quando houver IA"
         }
       ],
       "acceptance": "Avaliar qualidade, privacidade, não vazamento e prompt injection; permissões e revisão humana; nenhuma ação financeira autônoma."
@@ -2085,49 +2826,82 @@
           "description": "MFA administrativo e operações sensíveis; autenticação madura.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "MFA no login; sem nova confirmação em operações sensíveis",
+          "evidence": [
+            "docs/adr/0019-troca-de-senha-e-mfa.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUAUTH-002",
           "description": "RBAC por função e ABAC contextual.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Perfis; sem regras por contexto",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUAUTH-003",
           "description": "Isolamento multiempresa obrigatório, RLS e autorização por objeto/ação.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUAUTH-004",
           "description": "Permissões por filial e terminal.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Terminal e operador por loja; painel vê todas",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUAUTH-005",
           "description": "Sessões revogáveis, expiração e tokens de curta duração.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/adr/0019-troca-de-senha-e-mfa.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUAUTH-006",
           "description": "Bloqueio de tentativas suspeitas e rate limiting.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Bloqueio de conta gravado no banco; limite de tentativas só em memória",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUAUTH-007",
           "description": "Rotação de credenciais.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Senha e autenticador; chaves e credenciais de terminal não",
+          "evidence": [
+            "apps/api/test/account-security.test.ts",
+            "docs/adr/0019-troca-de-senha-e-mfa.md",
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUAUTH-008",
@@ -2141,7 +2915,10 @@
           "description": "Revogação de dispositivos.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         }
       ],
       "acceptance": "Teste negativo de autorização, MFA, revogação, brute force, RLS/pool e tenants hostis."
@@ -2157,21 +2934,34 @@
           "description": "Valores calculados no backend e snapshots autoritativos.",
           "phase": "F4",
           "module": "One Guard / Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUFIN-002",
           "description": "Idempotência de pedidos e pagamentos.",
           "phase": "F4",
           "module": "One Guard / Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUFIN-003",
           "description": "Proteção contra replay e validação de webhooks.",
           "phase": "F4",
           "module": "One Guard / Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "note": "Sem webhook até haver provedor",
+          "blocked": {
+            "reason": "Sem webhook até haver provedor",
+            "dependency": "Contrato, documentação, credenciais e homologação do provedor (PayGo/PPC930 ou PSP Pix)",
+            "safeAlternative": "Simulador só em desenvolvimento e testes; produção com PAYMENT_PROVIDER=none",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "GUFIN-004",
@@ -2185,7 +2975,10 @@
           "description": "Bloquear adulteração de preço e estados financeiros inválidos.",
           "phase": "F4",
           "module": "One Guard / Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUFIN-006",
@@ -2199,14 +2992,21 @@
           "description": "Reconciliação de transações e detecção de operações suspeitas.",
           "phase": "F4",
           "module": "One Guard / Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Consulta pagamentos presos; sem detecção de suspeitas",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUFIN-008",
           "description": "Proibir aprovação manual de pagamento sem confirmação.",
           "phase": "F4",
           "module": "One Guard / Pay",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         }
       ],
       "acceptance": "Teste de adulteração/replay, binding, confirmação e recuperação; nenhuma aprovação manual."
@@ -2222,49 +3022,75 @@
           "description": "TLS validado e criptografia de dados sensíveis em repouso conforme ameaça.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Segredos cifrados; TLS da VPS não conferido por mim",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUDATA-002",
           "description": "Armazenamento seguro de credenciais, gestão de certificados, hash de senhas via solução madura.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Senhas e segredos protegidos; sem gestão de certificados",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUDATA-003",
           "description": "Política de retenção, minimização e anonimização conforme finalidade.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "PENDENTE_VALIDACAO_COMERCIAL",
+          "note": "Nada é apagado ou anonimizado por prazo"
         },
         {
           "id": "GUDATA-004",
           "description": "Controle de exportação e mascaramento de dados sensíveis.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Exportação do catálogo por perfil",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUDATA-005",
           "description": "Isolamento de banco e backups protegidos.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Banco em rede privada; backup sem criptografia",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUDATA-006",
           "description": "Acesso restrito a logs.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Auditoria por perfil; tentativas de login não aparecem",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUDATA-007",
           "description": "Não capturar PAN completo, CVV, PIN, trilha ou dados de chip; respostas sanitizadas.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         }
       ],
       "acceptance": "Inspeção de logs/segredos/backups, segregação de chaves e teste de exportação/retensão conforme política."
@@ -2280,35 +3106,56 @@
           "description": "Logs de acesso e operações, histórico com usuário/dispositivo/data e correlação.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Tela mostra códigos, não nomes nem detalhes",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUAUD-002",
           "description": "Auditoria financeira, de estoque e administrativa.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUAUD-003",
           "description": "SAST, DAST, SCA, detecção de segredos e SBOM.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Dependências e segredos no CI; sem SAST, DAST ou SBOM",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUAUD-004",
           "description": "Testes de segurança, revisão independente e gestão de vulnerabilidades.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Testes próprios; sem revisão independente",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "GUAUD-005",
           "description": "Pentest independente antes de produção.",
           "phase": "F2",
           "module": "One Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "BLOQUEADO",
+          "blocked": {
+            "reason": "Exige provedor real homologado",
+            "dependency": "Parceiros e avaliadores qualificados",
+            "safeAlternative": "Nenhuma conformidade é declarada",
+            "reviewDate": "2027-01-31"
+          }
         },
         {
           "id": "GUAUD-006",
@@ -2331,7 +3178,11 @@
           "description": "Cadastro e gestão de clientes empresariais.",
           "phase": "F8",
           "module": "One Cloud",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Só por comando no servidor",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "SAAS-002",
@@ -2440,14 +3291,24 @@
           "description": "Backups automáticos criptografados, testes de restauração e recuperação de desastres.",
           "phase": "F2",
           "module": "One Cloud / Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Script de backup; sem criptografia nem ensaio de restauração",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "INF-002",
           "description": "Monitoramento CPU/memória, banco de dados, filas e APIs.",
           "phase": "F2",
           "module": "One Cloud / Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Só verificação de saúde",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "INF-003",
@@ -2461,21 +3322,31 @@
           "description": "Ambientes desenvolvimento/homologação/produção isolados, rede privada e firewall.",
           "phase": "F2",
           "module": "One Cloud / Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "VPS isolada em contêineres; sem homologação separada",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "INF-005",
           "description": "CI/CD com aprovação, artefatos assinados, rollout gradual e rollback testado.",
           "phase": "F2",
           "module": "One Cloud / Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "CI com testes; sem artefatos assinados nem aprovação, e resultado no GitHub não conferido",
+          "evidence": [
+            "PROGRESSO-ADAPTER-ONE.md",
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "INF-006",
           "description": "Armazenamento de imagens S3 compatível com acesso segregado e uploads validados.",
           "phase": "F2",
           "module": "One Cloud / Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "PENDENTE_VALIDACAO_COMERCIAL",
+          "note": "Fotos ficam no banco (ADR 0022)"
         }
       ],
       "acceptance": "Teste de restore, rollout/rollback, isolamento, alarmes, capacidade e limites; RPO/RTO aprovados antes do piloto."
@@ -2491,35 +3362,54 @@
           "description": "Catálogo local e consulta de preços armazenados com versão e validade.",
           "phase": "F3",
           "module": "One Core / Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Catálogo guardado e assinado, sem prazo de validade",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "OFF-002",
           "description": "Carrinho e comunicação com periféricos locais disponíveis.",
           "phase": "F3",
           "module": "One Core / Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Carrinho; sem periféricos",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "OFF-003",
           "description": "Recuperação parcial de pedidos pendentes, preservando referências e histórico.",
           "phase": "F3",
           "module": "One Core / Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Pedido aberto volta do servidor; sem registro local",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "OFF-004",
           "description": "Pix indisponível sem conectividade necessária; cartão bloqueado no MVP sem confirmação.",
           "phase": "F3",
           "module": "One Core / Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "OFF-005",
           "description": "Sincronização após reconexão, ACK persistido, dedup/outbox e resolução de conflito.",
           "phase": "F3",
           "module": "One Core / Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "EM_IMPLEMENTACAO",
+          "note": "Confirmação de recebimento; sem fila local",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         },
         {
           "id": "OFF-006",
@@ -2533,7 +3423,10 @@
           "description": "Nunca liberar pedido pago a partir de timeout ou perda de comunicação.",
           "phase": "F3",
           "module": "One Core / Guard",
-          "status": "PENDENTE_VALIDACAO_COMERCIAL"
+          "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
+          "evidence": [
+            "docs/12-auditoria-conformidade.md"
+          ]
         }
       ],
       "acceptance": "E2E perda de rede/reboot/crash, cache versionado, ACK após commit e recuperação de pendências, nenhuma venda incerta liberada."

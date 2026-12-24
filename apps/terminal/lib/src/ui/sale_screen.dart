@@ -53,6 +53,7 @@ class _SaleScreenState extends State<SaleScreen> {
   bool _inCheckout = false;
   bool _largeText = false;
   Timer? _idle;
+  TextEditingController? _typing;
   String? _toast;
   bool _shiftBusy = false;
 
@@ -65,6 +66,7 @@ class _SaleScreenState extends State<SaleScreen> {
     _attract = !pdv;
     HardwareKeyboard.instance.addHandler(_onKey);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+    FocusManager.instance.addListener(_onFocus);
     s.addListener(_onState);
   }
 
@@ -72,6 +74,8 @@ class _SaleScreenState extends State<SaleScreen> {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+    FocusManager.instance.removeListener(_onFocus);
+    _typing?.removeListener(_touch);
     s.removeListener(_onState);
     _searchFocus.dispose();
     _cartChanged.dispose();
@@ -140,6 +144,15 @@ class _SaleScreenState extends State<SaleScreen> {
     if (e is PointerDownEvent) _touch();
   }
 
+  /// Typing counts as well: the on-screen keyboard belongs to the system and sends no touches here. Follows whichever text
+  /// field has the focus, in this screen or in a window over it.
+  void _onFocus() {
+    final field = FocusManager.instance.primaryFocus?.context?.findAncestorStateOfType<EditableTextState>()?.widget.controller;
+    if (field == _typing) return;
+    _typing?.removeListener(_touch);
+    _typing = field?..addListener(_touch);
+  }
+
   /// Kiosk: abandoned carts are cleared after 90 s without interaction, with any window left open over them. Never during
   /// the checkout: an order that exists runs to its end.
   void _touch() {
@@ -149,8 +162,8 @@ class _SaleScreenState extends State<SaleScreen> {
       if (!mounted || _inCheckout) return;
       Navigator.of(context).popUntil((r) => r.isFirst);
       setState(() {
-        _resetSale();
         _attract = true;
+        _resetSale();
       });
     });
   }

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Req, StreamableFile, UseGuards } from '@nestjs/common';
 import {
-  BranchCreateRequest, BranchHoursRequest, BranchUpdateRequest, CompanyUpdateRequest, CatalogImportRequest, CategoryUpdateRequest, CategoryUpsert, VariantCreateRequest, VariantUpdateRequest, CouponCreateRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, MemberInviteRequest, MemberUpdateRequest, OperatorCreateRequest, OrderStatus,
+  BranchCreateRequest, BranchHoursRequest, BranchUpdateRequest, CompanyUpdateRequest, CatalogImportRequest, CategoryUpdateRequest, CategoryUpsert, VariantCreateRequest, VariantUpdateRequest, CouponCreateRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, IncidentResolveRequest, MemberInviteRequest, MemberUpdateRequest, OperatorCreateRequest, OrderStatus,
   ModifierCreateRequest, ModifierGroupCreateRequest, MultibuyOfferCreateRequest, QuantityDiscountCreateRequest, PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import type { FastifyRequest } from 'fastify';
@@ -337,6 +337,14 @@ export class AdminController {
 
   @Get('incidents') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
   incidents(@Principal() p: TenantAdmin) { return this.payments.incidents(p); }
+
+  @Post('incidents/:id/resolve') @HttpCode(200) @Roles('OWNER', 'MANAGER')
+  resolveIncident(@Principal() p: TenantAdmin, @Param('id') id: string, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.payments.resolveIncident(p, uuidParam(id), parse(IncidentResolveRequest, b).note, String(r.id));
+  }
+
+  @Get('overview') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  overview(@Principal() p: TenantAdmin) { return this.orders.overview(p); }
 
   @Get('audit') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
   auditTrail(@Principal() p: TenantAdmin) {

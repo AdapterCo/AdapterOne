@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "note": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 300,
+      "pattern": "^[^\\p{Cc}]*$"
+    }
+  },
+  "required": [
+    "note"
+  ],
+  "additionalProperties": false
+}

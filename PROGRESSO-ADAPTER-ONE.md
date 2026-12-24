@@ -1,7 +1,7 @@
 # Adapter One — progresso, melhorias e correções
 
 > Documento de handoff entre agentes. Atualizar ao final de cada etapa relevante.
-> Última atualização: 2026-12-20
+> Última atualização: 2026-12-24
 
 ## Como usar este arquivo
 
@@ -22,7 +22,7 @@ Antes de implementar:
 - PayGo e Gertec PPC930: candidatos, dependentes de documentação, contrato, SDK, unattended e homologação.
 - Fiscal, PCI, LGPD e compliance: não declarar conformidade sem evidência externa e avaliação especializada.
 - Git: `main` publicado em `https://github.com/AdapterCo/AdapterOne.git` (push só por pedido explícito).
-- Implantação: VPS Hetzner atrás do gateway Nginx compartilhado preparada em `infra/docker-compose.gateway.yml` e `docs/11-implantacao-vps.md`; **ainda não executada nem validada em Docker**.
+- Implantação: VPS Hetzner atrás do gateway Nginx compartilhado preparada em `infra/docker-compose.gateway.yml` e `docs/11-implantacao-vps.md`; **executada pelo proprietário (cadastro e login feitos); o resultado do `verify.sh` não foi enviado e o ensaio de restauração está pendente**.
 - Diretório legado: `apps/totem` ainda existe por causa de arquivos de build bloqueados; `apps/terminal` é o caminho canônico definido para o Flutter.
 
 ## Trabalho concluído nesta etapa
@@ -97,31 +97,19 @@ Antes de implementar:
 2. A cópia de build Flutter contém referências históricas `adapter_totem`; artefatos gerados não são fonte de produto e devem ser regenerados quando a migração nativa for executada.
 3. Ainda existem referências legadas em documentação, scripts de desenvolvimento, testes, identificadores Android/Windows e textos internos. Fazer migração controlada, preservando compatibilidade e executando Flutter analyze/test.
 4. O backlog permanece com status documental inicial; nenhuma exigência comercial deve ser marcada `CONCLUIDO` sem aceite da plataforma prevista.
-5. O push Git foi bloqueado porque `.adapter-one-update-backups/` não estava no `.gitignore`. Agora está ignorado; o repositório ainda não tem commits.
+5. O push Git foi bloqueado porque `.adapter-one-update-backups/` não estava no `.gitignore`. Agora está ignorado.
 6. **Migrations aplicadas são imutáveis.** Nunca editar `apps/api/migrations/000N_*.sql` já aplicada (nem comentários/renomeações): o runner recusa iniciar com checksum diferente. Mudanças vão em nova migration, e o hash dela entra em `apps/api/test/migrations.test.ts`.
 7. Ficaram dois clusters PostgreSQL de teste órfãos (pastas temporárias `adapter-pg-*`, criados às 19:55 e 19:59) de execuções anteriores; podem ser encerrados manualmente.
 
 ## Próxima sequência recomendada
 
-### F2 — fundação comercial
+Status e evidência por requisito: `BACKLOG.json`. Visão geral e divergências: `docs/12-auditoria-conformidade.md`.
 
-1. Consolidar `apps/terminal` e remover dependência operacional de `apps/totem` após validar build Flutter.
-2. Criar tokens compartilhados do Design System conforme `docs/05-frontend.md` para Next.js e Flutter.
-3. Evoluir One Manager com shell, loading/error/empty states, permissões visuais e rotas previstas.
-4. Completar rastreabilidade do backlog para PLAT, TENANT, CAT, USER, DEV, SEC, DATA e INFRA.
-5. Adicionar/validar `packages/peripheral-adapters` sem inventar SDK ou protocolo de fornecedor.
-
-### F3 — POS/Kiosk
-
-1. Migrar as jornadas do protótipo para UI real, sem transportar estado simulado para produção.
-2. Implementar catálogo, carrinho, preço autoritativo, suspensão/recuperação e acessibilidade no Flutter.
-3. Cobrir teclado, touch, orientação, offline seguro e bloqueio de pagamento incerto.
-
-### F4 — pagamentos
-
-1. Manter simulador isolado em desenvolvimento/testes.
-2. Implementar matriz de capacidades e estados financeiros sem aprovação manual.
-3. Bloquear integração PayGo/PPC930 até receber documentação/credenciais/homologação autorizadas.
+1. **Fechar a F2:** itens parciais do Manager (menu em grupos, seletor de loja, listas com filtro e paginação, auditoria legível),
+   perfis e acesso por loja, versão de configuração dos terminais.
+2. **Fechar a F3:** conferência de turno (SHIFT-003 a 005), desconto manual autorizado, tema e mídia do Kiosk, impressão.
+3. **F5, One Kitchen:** consome os eventos de pedido pago (outbox). Não depende de terceiros.
+4. **F4** continua bloqueada até haver contrato, documentação e homologação do provedor.
 
 ## Regras para o próximo agente
 
@@ -232,6 +220,7 @@ Antes de implementar:
 | 2026-12-24 | Claude | Equipe do painel por convite | F2; STAFF-001, STAFF-004 (só proprietário, gerente e supervisor) | `0024_member_invites.sql`, `team.service.ts`, `guards.ts`, contracts, `team.test.ts`, `team/page.tsx`, `convite/page.tsx`, `InviteAccept.tsx`, ADR 0028 | Proprietário convida, muda perfil e bloqueia; a pessoa define senha e MFA; API 119/119 (4 novos); E2E no painel | Validado no painel local |
 | 2026-12-24 | Claude | Sugestões de produtos no totem | F3; KUI-008, CAT-009 (só produtos relacionados) | `0025_related_products.sql`, `catalog.service.ts`, contracts, `related.test.ts`, `catalog/[id]/page.tsx`, `order_dialogs.dart`, `sale_screen.dart`, `suggestions_test.dart`, ADR 0029 | Totem sugere até quatro itens escolhidos no painel, uma vez por pedido; reinício por inatividade corrigido; API 121/121 (2 novos); terminal 43/43 (6 novos) | Validado no painel local e no moto g 20 |
 | 2026-12-24 | Claude | Dados cadastrais da empresa e das lojas | F2; MORG-001, MORG-003 (só cadastro das lojas) | `0026_business_details.sql`, `company.service.ts`, contracts, `company.test.ts`, `branches/page.tsx`, `BusinessFields.tsx`, ADR 0030 | Proprietário edita nomes, CNPJ, contato e endereço; API 126/126 (5 novos); contracts 7/7 (1 novo) | Validado no painel local e no moto g 20 |
+| 2026-12-24 | Claude | Correções da auditoria de conformidade | F2/F4; PAY-016 (parcial), ANA-001 (parcial), PLAT-011 (parcial), KEND-011, PLAT-007, INF-005 (parcial) | `0027_incident_resolution.sql`, `payments.service.ts`, `orders.service.ts`, `incidents.test.ts`, `incidents/page.tsx`, `page.tsx`, `sale_screen.dart`, `theme.dart`, `globals.css`, runner Windows, `ci.yml`, `BACKLOG.json`, ADR 0031 | API 129/129; terminal 44/44; painel 2/2; E2E no painel local e app Windows aberto sem perder a ativação | Implementado localmente; CI no GitHub e VPS não conferidos |
 
 ## Decisões pendentes / bloqueios externos
 

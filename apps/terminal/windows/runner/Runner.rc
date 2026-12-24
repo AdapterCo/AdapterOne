@@ -90,11 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "br.com.adapter" "\0"
-            VALUE "FileDescription", "adapter_totem" "\0"
+            VALUE "FileDescription", "Adapter One" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "adapter_totem" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 br.com.adapter. All rights reserved." "\0"
-            VALUE "OriginalFilename", "adapter_totem.exe" "\0"
+            VALUE "InternalName", "adapter_one" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Adapter Co. All rights reserved." "\0"
+            VALUE "OriginalFilename", "adapter_one.exe" "\0"
+            // Never rename CompanyName or ProductName without a migration: they name the folder that keeps the activation.
             VALUE "ProductName", "adapter_totem" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END

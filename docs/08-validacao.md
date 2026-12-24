@@ -654,3 +654,20 @@ testado de novo.
 salvos; loja renomeada; nomes novos no celular depois de reiniciar o app.
 
 **Não validado:** VPS. Os itens continuam `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Correções da auditoria de conformidade — PAY-016, ANA-001, PLAT-011, KEND-011, PLAT-007 (2026-12-24)
+
+**Implementado:** migration `0027_incident_resolution.sql`; `POST /v1/admin/incidents/:id/resolve` e `GET /v1/admin/overview`; tela de
+incidentes com encerramento; Visão geral pelo dia de cada loja, com ticket médio; digitação conta como uso no totem; nome Adapter One na
+janela e no executável do Windows; cores de texto e foco com contraste suficiente; CI do app em `apps/terminal`. Decisões na ADR 0031.
+
+**Testes executados:** API 129/129 (3 novos: pagamento incerto não se encerra à mão e se encerra com a resposta do provedor; anotação
+obrigatória, papéis, outra empresa e dois encerramentos ao mesmo tempo; dia da loja e isolamento na Visão geral). Terminal 44/44 (1 novo).
+Painel 2/2; fundação 11/11; contracts 7/7; payment-adapters 5/5; peripheral-adapters 4/4; simulador 3/3. `flutter analyze`, typecheck
+e build do painel sem erros.
+
+**E2E:** no painel local, um incidente criado no banco de teste foi encerrado com anotação e o contador voltou a zero; a migration
+encerrou um incidente antigo cujo pagamento já estava confirmado. O app Windows (debug) abriu com o título "Adapter One" e se conectou com
+a ativação que já existia.
+
+**Não validado:** execução do CI no GitHub, build release, digitação no teclado de um Android real e VPS.

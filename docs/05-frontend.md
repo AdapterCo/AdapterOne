@@ -13,8 +13,8 @@ Marca de referência no protótipo: assinatura ADAPTER ONE, símbolo tipográfic
 | Token | Hex | Aplicação |
 |---|---|---|
 | ink | #172826 | Títulos, corpo e total |
-| secondary-text | #657570 | Legendas, contexto |
-| muted | #7C8C85 | Metadados não críticos; verificar contraste |
+| secondary-text | #596963 | Legendas, contexto (era #657570, abaixo de 4,5:1 no canvas) |
+| muted | #5F6F6A | Metadados não críticos (era #7C8C85, abaixo de 4,5:1) |
 | brand-primary | #176C53 | Ação principal, foco e links de ação |
 | brand-hover | #115A45 | Hover/pressed |
 | brand-navigation | #142F29 | Barra lateral |

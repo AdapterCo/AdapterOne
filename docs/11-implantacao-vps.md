@@ -220,6 +220,9 @@ flutter build windows --release --dart-define=ADAPTER_API_URL=https://api-one.ad
 flutter build apk --release --dart-define=ADAPTER_API_URL=https://api-one.adapterco.com.br
 ```
 
+O executável do Windows agora se chama `adapter_one.exe` (antes, `adapter_totem.exe`); refaça os atalhos. A ativação do terminal é mantida.
+Numa pasta que já tinha um build antigo, rode `flutter clean` antes, ou o build falha procurando o nome anterior.
+
 Em produção a API roda com `PAYMENT_PROVIDER=none`: o provedor informado aos terminais não tem nenhum meio de
 pagamento, e o simulador é recusado e nem existe na imagem. Isso continua até a homologação PayGo/PPC930 ou do PSP
 Pix e autorização por escrito.

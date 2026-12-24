@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 /// Adapter One tokens shared with the Manager design system.
 class Brand {
   static const ink = Color(0xFF172826);
-  static const secondaryText = Color(0xFF657570);
-  static const muted = Color(0xFF7C8C85);
+  static const secondaryText = Color(0xFF596963);
+  static const muted = Color(0xFF5F6F6A);
   static const brandPrimary = Color(0xFF176C53);
   static const brandHover = Color(0xFF115A45);
   static const brandNavigation = Color(0xFF142F29);
@@ -78,7 +78,7 @@ ThemeData buildTheme() {
       fillColor: Colors.white,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Brand.cream200)),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Brand.cream200)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Brand.amber500, width: 2)),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Brand.brandPrimary, width: 2)),
     ),
     cardTheme: CardThemeData(
       color: Brand.cream50,

@@ -117,6 +117,13 @@ export class PaymentsService {
           [tenantId, paymentId, from, to, source, result.resultCode]);
         await this.audit.record(c, tenantId, actor, `PAYMENT_${to}`, 'payment', paymentId, cid, { from, to, resultCode: result.resultCode });
       }
+      // PAY-016: a conclusive answer ends the doubt that opened the incident.
+      if (!isBlocking(to)) {
+        const closed = (await c.query(
+          `UPDATE incidents SET status = 'RESOLVED', resolved_at = now()
+           WHERE payment_id = $1 AND kind = 'PAYMENT_UNKNOWN' AND status = 'OPEN' RETURNING id`, [paymentId])).rows;
+        for (const i of closed) await this.audit.record(c, tenantId, actor, 'INCIDENT_RESOLVED', 'incident', i.id, cid, { kind: 'PAYMENT_UNKNOWN', status: to });
+      }
       const orderOpen = ['AWAITING_PAYMENT', 'PAYMENT_PENDING', 'PAYMENT_UNKNOWN'].includes(o.status);
       if (to === 'CONFIRMED' && from !== 'CONFIRMED') {
         if (!orderOpen) {
@@ -180,9 +187,33 @@ export class PaymentsService {
 
   async incidents(p: TenantAdmin) {
     return this.db.tx({ tenantId: p.tenantId }, async c => (await c.query(
-      'SELECT id, kind, payment_id, order_id, status, created_at FROM incidents ORDER BY created_at DESC LIMIT 200')).rows.map(x => ({
+      `SELECT i.*, u.name AS resolved_by_name, o.service_number, o.business_date::text AS business_date, p.amount_minor, p.status AS payment_status
+       FROM incidents i
+       LEFT JOIN users u ON u.id = i.resolved_by
+       LEFT JOIN payments p ON p.tenant_id = i.tenant_id AND p.id = i.payment_id
+       LEFT JOIN orders o ON o.tenant_id = i.tenant_id AND o.id = i.order_id
+       ORDER BY (i.status = 'OPEN') DESC, i.created_at DESC LIMIT 200`)).rows.map(x => ({
       id: x.id, kind: x.kind, paymentId: x.payment_id, orderId: x.order_id, status: x.status, createdAt: (x.created_at as Date).toISOString(),
+      serviceNumber: x.service_number, businessDate: x.business_date, amountMinor: x.amount_minor, paymentStatus: x.payment_status,
+      resolvedAt: (x.resolved_at as Date | null)?.toISOString() ?? null, resolvedBy: x.resolved_by_name, note: x.resolution_note,
     })));
+  }
+
+  /** PAY-016: records the human decision. It never touches the payment or the order, and is refused while the payment is uncertain. */
+  async resolveIncident(p: TenantAdmin, id: string, note: string, cid: string) {
+    return this.db.tx({ tenantId: p.tenantId }, async c => {
+      // Payment first, the same lock order as apply().
+      const ref = (await c.query('SELECT payment_id FROM incidents WHERE id = $1', [id])).rows[0];
+      if (!ref) throw notFound();
+      const pay = ref.payment_id && (await c.query('SELECT status FROM payments WHERE id = $1 FOR UPDATE', [ref.payment_id])).rows[0];
+      if (pay && isBlocking(pay.status)) throw new AppError('PAYMENT_BLOCKED', 409);
+      const i = (await c.query(
+        `UPDATE incidents SET status = 'RESOLVED', resolved_at = now(), resolved_by = $2, resolution_note = $3
+         WHERE id = $1 AND status = 'OPEN' RETURNING kind`, [id, p.userId, note])).rows[0];
+      if (!i) throw new AppError('VERSION_CONFLICT', 409);
+      await this.audit.record(c, p.tenantId, { type: 'USER', id: p.userId }, 'INCIDENT_RESOLVED', 'incident', id, cid, { kind: i.kind });
+      return { id, status: 'RESOLVED' as const };
+    });
   }
 }
 

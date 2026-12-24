@@ -188,6 +188,10 @@ const nameOrDetails = (b: { name?: unknown; details?: unknown }) => b.name !== u
 /** `details` replaces the whole record. */
 export const CompanyUpdateRequest = z.strictObject({ name: z.string().trim().min(2).max(120).optional(), details: BusinessDetails.optional() })
   .refine(nameOrDetails, 'Nothing to change');
+/** PAY-016: closes an incident after a human decision. It never changes the payment. */
+export const IncidentResolveRequest = z.strictObject({
+  note: z.string().trim().min(5).max(300).regex(/^[^\p{Cc}]*$/u, 'Control characters are not allowed'),
+});
 export const BranchUpdateRequest = z.strictObject({ name: z.string().trim().min(2).max(120).optional(), details: BusinessDetails.optional() })
   .refine(nameOrDetails, 'Nothing to change');
 
@@ -678,6 +682,7 @@ export type BranchHoursRequest = z.infer<typeof BranchHoursRequest>;
 export type StoreState = z.infer<typeof StoreState>;
 export type BusinessDetails = z.infer<typeof BusinessDetails>;
 export type CompanyUpdateRequest = z.infer<typeof CompanyUpdateRequest>;
+export type IncidentResolveRequest = z.infer<typeof IncidentResolveRequest>;
 export type BranchUpdateRequest = z.infer<typeof BranchUpdateRequest>;
 export type BranchCreateRequest = z.infer<typeof BranchCreateRequest>;
 export type EnrollmentCodeCreateRequest = z.infer<typeof EnrollmentCodeCreateRequest>;

@@ -568,6 +568,22 @@ export async function closeShift(_: ActionResult | null, d: FormData) {
   });
 }
 
+/** PAY-016: records the decision; the payment itself never changes here. */
+export async function resolveIncident(_: ActionResult | null, d: FormData) {
+  return run('/incidents', async () => {
+    const note = s(d, 'note');
+    if (note.length < 5) return { ok: false, message: 'Escreva o que foi decidido (pelo menos 5 letras).' };
+    try {
+      await api('POST', `/v1/admin/incidents/${encodeURIComponent(s(d, 'id'))}/resolve`, { note });
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'PAYMENT_BLOCKED') return { ok: false, message: 'O pagamento ainda está sem resposta final. Consulte o provedor primeiro.' };
+      throw e;
+    }
+    revalidatePath('/');
+    return 'Incidente encerrado.';
+  });
+}
+
 export async function queryPayment(_: ActionResult | null, d: FormData) {
   return run('/incidents', async () => {
     const r = await api('POST', `/v1/admin/payments/${encodeURIComponent(s(d, 'paymentId'))}/query`);
