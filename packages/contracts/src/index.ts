@@ -162,6 +162,35 @@ export const BranchCreateRequest = z.strictObject({
   code: z.string().regex(/^[A-Z0-9-]{2,20}$/),
   timezone: z.string().regex(/^[A-Za-z_]+\/[A-Za-z_\/]+$/).max(64).default('America/Sao_Paulo'),
 });
+/** CNPJ without punctuation: 12 letters or digits plus 2 check digits (modulo 11 over ASCII - 48, numeric or alphanumeric). */
+export function isCnpj(v: string): boolean {
+  if (!/^[0-9A-Z]{12}\d{2}$/.test(v) || /^(.)\1+$/.test(v)) return false;
+  const digit = (n: number) => {
+    let sum = 0;
+    for (let i = n - 1, w = 2; i >= 0; i--, w = w === 9 ? 2 : w + 1) sum += (v.charCodeAt(i) - 48) * w;
+    return sum % 11 < 2 ? 0 : 11 - (sum % 11);
+  };
+  return digit(12) === Number(v[12]) && digit(13) === Number(v[13]);
+}
+const DetailText = (min: number, max: number) => z.string().trim().min(min).max(max).regex(/^[^\p{Cc}]*$/u, 'Control characters are not allowed').nullable();
+const Digits = (re: RegExp) => z.string().max(30).transform(v => v.replace(/[\s().+-]/g, '')).pipe(z.string().regex(re)).nullable();
+/** MORG-001/003: as declared by the owner; null = not informed. Punctuation is removed. */
+export const BusinessDetails = z.strictObject({
+  legalName: DetailText(2, 150),
+  taxId: z.string().max(30).transform(v => v.replace(/[\s./-]/g, '').toUpperCase()).pipe(z.string().refine(isCnpj, 'Invalid CNPJ')).nullable(),
+  phone: Digits(/^\d{10,11}$/),
+  email: z.string().trim().toLowerCase().max(254).pipe(z.email()).nullable(),
+  postalCode: Digits(/^\d{8}$/),
+  street: DetailText(1, 120), number: DetailText(1, 20), complement: DetailText(1, 60), district: DetailText(1, 80), city: DetailText(1, 80),
+  state: z.enum(['AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO']).nullable(),
+});
+const nameOrDetails = (b: { name?: unknown; details?: unknown }) => b.name !== undefined || b.details !== undefined;
+/** `details` replaces the whole record. */
+export const CompanyUpdateRequest = z.strictObject({ name: z.string().trim().min(2).max(120).optional(), details: BusinessDetails.optional() })
+  .refine(nameOrDetails, 'Nothing to change');
+export const BranchUpdateRequest = z.strictObject({ name: z.string().trim().min(2).max(120).optional(), details: BusinessDetails.optional() })
+  .refine(nameOrDetails, 'Nothing to change');
+
 export const Branch = z.object({
   id: Uuid, name: z.string(), code: z.string(), timezone: z.string(),
   status: z.enum(['ACTIVE', 'INACTIVE']), createdAt: IsoDateTime,
@@ -647,6 +676,9 @@ export type AdminMfaRotationConfirmRequest = z.infer<typeof AdminMfaRotationConf
 export type Branch = z.infer<typeof Branch>;
 export type BranchHoursRequest = z.infer<typeof BranchHoursRequest>;
 export type StoreState = z.infer<typeof StoreState>;
+export type BusinessDetails = z.infer<typeof BusinessDetails>;
+export type CompanyUpdateRequest = z.infer<typeof CompanyUpdateRequest>;
+export type BranchUpdateRequest = z.infer<typeof BranchUpdateRequest>;
 export type BranchCreateRequest = z.infer<typeof BranchCreateRequest>;
 export type EnrollmentCodeCreateRequest = z.infer<typeof EnrollmentCodeCreateRequest>;
 export type EnrollmentCodeResponse = z.infer<typeof EnrollmentCodeResponse>;

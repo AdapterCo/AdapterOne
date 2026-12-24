@@ -18,6 +18,7 @@ import { Db } from './db/db.js';
 import { DevicesController } from './devices/devices.controller.js';
 import { DevicesService } from './devices/devices.service.js';
 import { ShiftService } from './devices/shift.service.js';
+import { CompanyService } from './company/company.service.js';
 import { HealthController } from './health.controller.js';
 import { JobsService } from './jobs.service.js';
 import { SuspendedSalesService } from './orders/suspended-sales.service.js';
@@ -36,7 +37,7 @@ export class AppModule {
         { provide: Db, useValue: db },
         { provide: PAYMENT_PROVIDER, useValue: provider },
         RateLimiter, AuditService, CatalogSigner, AdminAuthService, TeamService, AdminGuard, DeviceGuard,
-        DevicesService, ShiftService, CatalogService, CatalogImportService, ProductImagesService, CouponsService, OrdersService, SuspendedSalesService, PaymentsService, JobsService,
+        DevicesService, ShiftService, CompanyService, CatalogService, CatalogImportService, ProductImagesService, CouponsService, OrdersService, SuspendedSalesService, PaymentsService, JobsService,
       ],
     };
   }

@@ -1,20 +1,35 @@
+import { BusinessFields } from '@/components/BusinessFields';
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { api } from '@/lib/api';
-import { WEEKDAYS, clock, when } from '@/lib/format';
+import { WEEKDAYS, clock, cnpj, when } from '@/lib/format';
 import { toPeriods } from '@/lib/hours';
-import { createBranch, updateBranchHours } from '../actions';
+import { createBranch, updateBranchHours, updateBusiness } from '../actions';
 
 export default async function BranchesPage() {
-  const branches = await api<any[]>('GET', '/v1/admin/branches');
+  const [branches, company] = await Promise.all([
+    api<any[]>('GET', '/v1/admin/branches'),
+    api<any>('GET', '/v1/admin/company'),
+  ]);
   return (
     <>
       <div className="page-head">
         <div>
           <div className="eyebrow">Estrutura</div>
-          <h1>Lojas</h1>
+          <h1>Empresa e lojas</h1>
           <p>Cada loja tem preços, estoque, dispositivos e numeração de senhas próprios.</p>
         </div>
       </div>
+      <details className="card">
+        <summary><b>Dados da empresa — {company.name}</b> <span className="muted">{company.details.taxId ? `CNPJ ${cnpj(company.details.taxId)}` : 'CNPJ não informado'}</span></summary>
+        <p className="muted" style={{ fontSize: 13 }}>
+          Só o proprietário altera. O CNPJ tem os dígitos conferidos, mas não é consultado na Receita Federal. O nome aparece nos totens e no painel.
+        </p>
+        <ActionForm action={updateBusiness}>
+          <div className="field"><label htmlFor="co-name">Nome da empresa</label><input id="co-name" name="name" defaultValue={company.name} required minLength={2} maxLength={120} /></div>
+          <BusinessFields id="co" d={company.details} />
+          <Submit>Salvar empresa</Submit>
+        </ActionForm>
+      </details>
       <div className="card">
         <table>
           <thead><tr><th>Nome</th><th>Código</th><th>Fuso</th><th>Status</th><th>Criada</th></tr></thead>
@@ -30,6 +45,18 @@ export default async function BranchesPage() {
           </tbody>
         </table>
       </div>
+      {company.branches.map((b: any) => (
+        <details className="card" key={b.id}>
+          <summary><b>Dados da loja — {b.name}</b> <span className="muted">{b.details.city ? [b.details.city, b.details.state].filter(Boolean).join('/') : 'endereço não informado'}</span></summary>
+          <p className="muted" style={{ fontSize: 13 }}>Só o proprietário altera. O código <code>{b.code}</code> não muda. Se a loja tiver CNPJ próprio, informe aqui.</p>
+          <ActionForm action={updateBusiness}>
+            <input type="hidden" name="id" value={b.id} />
+            <div className="field"><label htmlFor={`br-${b.id}-name`}>Nome da loja</label><input id={`br-${b.id}-name`} name="name" defaultValue={b.name} required minLength={2} maxLength={120} /></div>
+            <BusinessFields id={`br-${b.id}`} d={b.details} />
+            <Submit>Salvar loja</Submit>
+          </ActionForm>
+        </details>
+      ))}
       {branches.map(b => {
         const days = toPeriods(b.hours);
         return (

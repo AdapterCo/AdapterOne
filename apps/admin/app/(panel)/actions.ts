@@ -49,6 +49,28 @@ export async function createBranch(_: ActionResult | null, d: FormData) {
   });
 }
 
+const BUSINESS_FIELDS: Record<string, string> = {
+  legalName: 'Razão social', taxId: 'CNPJ', phone: 'Telefone', email: 'E-mail', postalCode: 'CEP', street: 'Rua', number: 'Número',
+  complement: 'Complemento', district: 'Bairro', city: 'Cidade', state: 'UF',
+};
+
+/** MORG-001/003: with `id`, one store; without it, the company. A blank field is saved as not informed. */
+export async function updateBusiness(_: ActionResult | null, d: FormData) {
+  return run('/branches', async () => {
+    const id = s(d, 'id');
+    const details = Object.fromEntries(Object.keys(BUSINESS_FIELDS).map(k => [k, s(d, k) || null]));
+    try {
+      await api('PATCH', id ? `/v1/admin/branches/${encodeURIComponent(id)}` : '/v1/admin/company', { name: s(d, 'name'), details });
+    } catch (e) {
+      const wrong = e instanceof ApiError ? e.paths.map(p => (p === 'name' ? 'Nome' : BUSINESS_FIELDS[p.replace('details.', '')])).filter(Boolean) : [];
+      if (wrong.length) return { ok: false, message: `Revise: ${[...new Set(wrong)].join(', ')}.` };
+      throw e;
+    }
+    revalidatePath('/', 'layout');
+    return 'Dados salvos. Uma mudança de nome aparece nos terminais quando o aplicativo reiniciar.';
+  });
+}
+
 /** MORG-002: two periods a day; one that ends before it starts goes on into the next day. */
 export async function updateBranchHours(_: ActionResult | null, d: FormData) {
   const byDay: Period[][] = [];

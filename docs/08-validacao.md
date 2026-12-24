@@ -639,3 +639,18 @@ refrigerante adicionado por ela levou o pedido a R$ 29,80, igual no servidor; Pi
 - No moto g 20, uma janela abandonada foi fechada com o carrinho e o totem voltou à tela inicial.
 
 **Não validado:** app Windows nesta entrega, build release e VPS. Os itens continuam `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Dados cadastrais da empresa e das lojas — MORG-001 e parte do MORG-003 (2026-12-24)
+
+**Implementado:** migration `0026_business_details.sql`; `GET`/`PATCH /v1/admin/company` e `PATCH /v1/admin/branches/:id`; página
+"Empresa e lojas" no painel. Decisões na ADR 0030.
+
+**Testes executados:** API 126/126 (5 novos: papéis, isolamento, limpeza e recusa por campo, auditoria sem valores e recusa do banco a
+alterar outra empresa ou a situação da própria). Contracts 7/7 (1 novo, dígitos do CNPJ); painel 2/2; fundação 11/11;
+payment-adapters 5/5; peripheral-adapters 4/4; simulador 3/3. Typecheck e build do painel sem erros. O terminal não mudou e não foi
+testado de novo.
+
+**E2E (painel local e moto g 20):** CNPJ e CEP errados recusados pelo nome do campo, mantendo o que foi digitado; dados corrigidos e
+salvos; loja renomeada; nomes novos no celular depois de reiniciar o app.
+
+**Não validado:** VPS. Os itens continuam `PENDENTE_VALIDACAO_COMERCIAL`.

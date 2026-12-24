@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Req, StreamableFile, UseGuards } from '@nestjs/common';
 import {
-  BranchCreateRequest, BranchHoursRequest, CatalogImportRequest, CategoryUpdateRequest, CategoryUpsert, VariantCreateRequest, VariantUpdateRequest, CouponCreateRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, MemberInviteRequest, MemberUpdateRequest, OperatorCreateRequest, OrderStatus,
+  BranchCreateRequest, BranchHoursRequest, BranchUpdateRequest, CompanyUpdateRequest, CatalogImportRequest, CategoryUpdateRequest, CategoryUpsert, VariantCreateRequest, VariantUpdateRequest, CouponCreateRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, MemberInviteRequest, MemberUpdateRequest, OperatorCreateRequest, OrderStatus,
   ModifierCreateRequest, ModifierGroupCreateRequest, MultibuyOfferCreateRequest, QuantityDiscountCreateRequest, PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import type { FastifyRequest } from 'fastify';
@@ -15,6 +15,7 @@ import { notFound } from '../common/errors.js';
 import { CouponsService } from '../coupons/coupons.service.js';
 import { Db } from '../db/db.js';
 import { DevicesService } from '../devices/devices.service.js';
+import { CompanyService } from '../company/company.service.js';
 import { ShiftService } from '../devices/shift.service.js';
 import { OrdersService } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
@@ -40,6 +41,7 @@ export class AdminController {
     private readonly catalog: CatalogService,
     private readonly devices: DevicesService,
     private readonly shifts: ShiftService,
+    private readonly company: CompanyService,
     private readonly orders: OrdersService,
     private readonly payments: PaymentsService,
     private readonly audit: AuditService,
@@ -85,6 +87,20 @@ export class AdminController {
   @Post('coupons/:id/enable') @HttpCode(200) @Roles('OWNER', 'MANAGER')
   enableCoupon(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
     return this.coupons.setActive(p, uuidParam(id), true, String(r.id));
+  }
+
+  // ---------- registration data (MORG-001/003) ----------
+  @Get('company') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  getCompany(@Principal() p: TenantAdmin) { return this.company.get(p); }
+
+  @Patch('company') @Roles('OWNER')
+  updateCompany(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.company.update(p, parse(CompanyUpdateRequest, b), String(r.id));
+  }
+
+  @Patch('branches/:id') @Roles('OWNER')
+  updateBranch(@Principal() p: TenantAdmin, @Param('id') id: string, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.company.updateBranch(p, uuidParam(id), parse(BranchUpdateRequest, b), String(r.id));
   }
 
   @Get('branches') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')

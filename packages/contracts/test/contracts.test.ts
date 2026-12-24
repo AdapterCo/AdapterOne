@@ -16,6 +16,11 @@ test('order request rejects client-supplied price, tenant and total', () => {
   ]) assert.equal(C.OrderCreateRequest.safeParse(bad).success, false, JSON.stringify(bad));
 });
 
+test('CNPJ: check digits, numeric and alphanumeric', () => {
+  for (const ok of ['11222333000181', '12ABC34501DE35']) assert.equal(C.isCnpj(ok), true, ok);
+  for (const bad of ['11222333000182', '12ABC34501DE36', '00000000000000', '1122233300018', '12abc34501de35', '12ABC34501DEAB']) assert.equal(C.isCnpj(bad), false, bad);
+});
+
 test('payment intent cannot carry amount or status', () => {
   assert.equal(C.PaymentIntentRequest.safeParse({ method: 'PIX' }).success, true);
   assert.equal(C.PaymentIntentRequest.safeParse({ method: 'PIX', amountMinor: 1 }).success, false);

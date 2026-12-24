@@ -10,7 +10,7 @@ import { getSessionToken } from './session';
 const API = (process.env.ADMIN_API_URL ?? 'http://127.0.0.1:3000').replace(/\/$/, '');
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, public readonly code: string, message?: string) {
+  constructor(public readonly status: number, public readonly code: string, message?: string, public readonly paths: string[] = []) {
     super(message ?? code);
   }
 }
@@ -69,7 +69,7 @@ async function call(method: string, path: string, body?: { type: string; data: s
     const text = await r.text();
     const data = text ? JSON.parse(text) : null;
     if (r.status === 401 && !opts.anonymous) redirect('/login?expired=1');
-    throw new ApiError(r.status, data?.error ?? 'ERROR', data?.message);
+    throw new ApiError(r.status, data?.error ?? 'ERROR', data?.message, (data?.issues ?? []).map((i: { path: string }) => i.path));
   }
   return r;
 }

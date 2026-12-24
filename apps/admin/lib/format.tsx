@@ -91,3 +91,7 @@ export function Badge({ map, value }: { map: Record<string, [string, string]>; v
 }
 import { StatusBadge } from '@/components/StatusBadge';
 
+export const STATES = ['AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO'];
+export const cnpj = (v: string | null | undefined) => (v ?? '').replace(/^(..)(...)(...)(....)(..)$/, '$1.$2.$3/$4-$5');
+export const phone = (v: string | null | undefined) => (v ?? '').replace(/^(\d\d)(\d{4,5})(\d{4})$/, '($1) $2-$3');
+export const postalCode = (v: string | null | undefined) => (v ?? '').replace(/^(\d{5})(\d{3})$/, '$1-$2');
