@@ -1,7 +1,7 @@
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { api } from '@/lib/api';
 import { when } from '@/lib/format';
-import { createEnrollmentCode, createOperator, revokeDevice } from '../actions';
+import { createEnrollmentCode, createOperator, revokeDevice, setDeviceMaintenance } from '../actions';
 import { StatusBadge } from '@/components/StatusBadge';
 
 export default async function DevicesPage() {
@@ -37,6 +37,7 @@ export default async function DevicesPage() {
             </div>
           ))}
         </div>
+        <div className="table-scroll">
         <table>
           <thead><tr><th>Nome</th><th>Modo</th><th>Loja</th><th>Plataforma</th><th>Último contato</th><th>Saúde</th><th></th></tr></thead>
           <tbody>
@@ -48,11 +49,21 @@ export default async function DevicesPage() {
                   <td><span className="badge info">{d.mode === 'PDV' ? 'One POS' : 'One Kiosk'}</span></td>
                   <td>{branchName.get(d.branchId) ?? '—'}</td>
                   <td>{d.platform === 'ANDROID' ? 'Android' : 'Windows'}</td>
-                  <td>{d.status === 'REVOKED' ? <StatusBadge tone="bad" label="Revogado" /> : <><StatusBadge tone={online ? 'ok' : 'warn'} label={online ? 'Online' : 'Offline'} /> <span className="muted">{when(d.lastSeenAt)}</span></>}</td>
+                  <td>{d.status === 'REVOKED' ? <StatusBadge tone="bad" label="Revogado" /> : <><StatusBadge tone={online ? 'ok' : 'warn'} label={online ? 'Online' : 'Offline'} /> <span className="muted">{when(d.lastSeenAt)}</span></>}
+                    {d.status !== 'REVOKED' && d.maintenanceSince && <div style={{ marginTop: 4 }}><StatusBadge tone="warn" label="Em manutenção" /> <span className="muted">desde {when(d.maintenanceSince)}{d.maintenanceReason ? ` · ${d.maintenanceReason}` : ''}</span></div>}
+                    {d.openOrder && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Pedido em andamento</div>}</td>
                   <td className="muted" style={{ fontSize: 12.5 }}>
                     {d.health ? <>Pin pad: {d.health.pinpad ?? '—'} · Impressora: {d.health.printer ?? '—'} · Scanner: {d.health.scanner ?? '—'} · Rede: {d.health.connectivity ?? '—'}{d.health.pendingLocalEvents ? ` · ${d.health.pendingLocalEvents} pendentes` : ''}</> : '—'}
                   </td>
                   <td>
+                    {d.status !== 'REVOKED' && (
+                      <ActionForm className="stack" action={setDeviceMaintenance} confirm={d.maintenanceSince ? undefined : `Colocar "${d.name}" em manutenção? Ele para de aceitar vendas novas.`}>
+                        <input type="hidden" name="id" value={d.id} />
+                        <input type="hidden" name="on" value={d.maintenanceSince ? '0' : '1'} />
+                        {!d.maintenanceSince && <input name="reason" minLength={3} maxLength={120} placeholder="Motivo (opcional)" aria-label={`Motivo da manutenção de ${d.name}`} />}
+                        <Submit>{d.maintenanceSince ? 'Encerrar manutenção' : 'Manutenção'}</Submit>
+                      </ActionForm>
+                    )}
                     {d.status !== 'REVOKED' && (
                       <ActionForm action={revokeDevice} confirm={`Revogar "${d.name}"? O dispositivo precisará de nova ativação.`}>
                         <input type="hidden" name="id" value={d.id} />
@@ -66,6 +77,7 @@ export default async function DevicesPage() {
             {devices.length === 0 && <tr><td colSpan={7} className="empty">Nenhum dispositivo ativado.</td></tr>}
           </tbody>
         </table>
+        </div>
       </div>
       <div className="grid grid-2" style={{ marginTop: 16 }}>
         <div className="card">

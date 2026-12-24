@@ -544,3 +544,22 @@ listaram a venda. O duplo clique em "Descartar", pendente da entrega POS-008, fo
 
 **Não validado:** F3 no app (coberto por teste de widget), navegação entre dias e busca por número no app (idem), leitor de
 código de barras físico, PDV em Android, build release e VPS. POS-012 e POS-013 continuam `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Modo manutenção do equipamento — DEV-008 (2026-12-23)
+
+**Implementado:** migration `0022_device_maintenance.sql`; `POST /v1/admin/devices/:id/maintenance` e `.../maintenance/end`;
+erro `DEVICE_MAINTENANCE`; `maintenance` na configuração e no heartbeat; `openOrder` na lista de dispositivos; controles em
+Dispositivos no One Manager; tela "Em manutenção" no totem e aviso no caixa. Decisões na ADR 0025.
+
+**Testes executados:** API 107/107 (4 novos: papéis e isolamento, motivo inválido, repetição, auditoria, pedido existente pago
+e concluído, resposta perdida repetida, outro equipamento vendendo, suspensão e fechamento de turno permitidos, equipamento
+revogado). Fundação 11/11; contracts 6/6; payment-adapters 5/5; peripheral-adapters 4/4; simulador 3/3. Terminal:
+`flutter analyze` sem issues e `flutter test` 32/32 (4 novos). Build do painel sem erros.
+
+**E2E (painel local e app Windows como totem, build debug, pagamento simulado):** a manutenção com motivo apareceu no painel e a
+tela do totem mudou em menos de 1 minuto; reiniciar o app manteve o bloqueio; encerrar devolveu a venda. Com o pedido nº 1
+(R$ 11,90) na tela de pagamento, a manutenção foi ligada: o painel avisou do pedido em andamento, a tela de pagamento seguiu
+aberta por mais de um ciclo de heartbeat, o Pix simulado foi aprovado e só depois de "Concluir" apareceu "Em manutenção".
+
+**Não validado:** caixa (PDV) no app (coberto por teste de widget), Android (aparelho bloqueado), build release e VPS. DEV-008
+continua `PENDENTE_VALIDACAO_COMERCIAL`.

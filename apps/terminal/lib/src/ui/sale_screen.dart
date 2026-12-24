@@ -48,6 +48,7 @@ class _SaleScreenState extends State<SaleScreen> {
   static const _promoKey = '_promo';
   static const _photoHeight = 160.0;
   bool _attract = true;
+  bool _inCheckout = false;
   bool _largeText = false;
   Timer? _idle;
   String? _toast;
@@ -61,11 +62,13 @@ class _SaleScreenState extends State<SaleScreen> {
     super.initState();
     _attract = !pdv;
     HardwareKeyboard.instance.addHandler(_onKey);
+    s.addListener(_onState);
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    s.removeListener(_onState);
     _searchFocus.dispose();
     _cartChanged.dispose();
     _idle?.cancel();
@@ -75,7 +78,18 @@ class _SaleScreenState extends State<SaleScreen> {
     super.dispose();
   }
 
-  bool get _canCharge => !cart.isEmpty && !s.offline && (!pdv || s.shift != null);
+  /// DEV-008: a kiosk put under maintenance drops the cart (it cannot be charged) and any window over it. Never the
+  /// checkout: an order that exists runs to its end, and [_checkout] cleans up afterwards.
+  void _onState() {
+    if (pdv || !s.maintenance || _inCheckout || !mounted || (_attract && cart.isEmpty)) return;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    setState(() {
+      _resetSale();
+      _attract = true;
+    });
+  }
+
+  bool get _canCharge => !cart.isEmpty && !s.offline && !s.maintenance && (!pdv || s.shift != null);
   bool get _canSuspend => pdv && s.shift != null && !cart.isEmpty && !s.offline;
 
   /// POS-013: shortcuts of the POS sale screen. They do what a visible, enabled button does, and nothing while a dialog
@@ -95,7 +109,7 @@ class _SaleScreenState extends State<SaleScreen> {
       case LogicalKeyboardKey.f4:
         action = _canSuspend ? _suspend : null;
       case LogicalKeyboardKey.f6:
-        action = s.shift != null && !s.offline ? _resume : null;
+        action = s.shift != null && !s.offline && !s.maintenance ? _resume : null;
       case LogicalKeyboardKey.f7:
         action = s.offline ? null : _history;
       case LogicalKeyboardKey.f9:
@@ -249,9 +263,11 @@ class _SaleScreenState extends State<SaleScreen> {
       cart.orderNote = choice.note;
     }
     _idle?.cancel();
+    _inCheckout = true;
     final paid = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => CheckoutScreen(state: s, cart: cart), fullscreenDialog: true),
     );
+    _inCheckout = false;
     if (!mounted) return;
     final notice = cart.couponNotice;
     if (paid != true && notice != null) {
@@ -259,7 +275,7 @@ class _SaleScreenState extends State<SaleScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notice), duration: const Duration(seconds: 6)));
     }
     setState(() {
-      if (paid == true) {
+      if (paid == true || (!pdv && s.maintenance)) {
         _resetSale();
         _attract = !pdv;
       }
@@ -314,6 +330,7 @@ class _SaleScreenState extends State<SaleScreen> {
       }
     } on ApiException catch (e) {
       if (e.code == 'SHIFT_REQUIRED') s.shiftRequired();
+      if (e.code == 'DEVICE_MAINTENANCE') s.setMaintenance(true);
       if (mounted) setState(() => _toast = describeError(e));
     } finally {
       if (mounted) setState(() => _shiftBusy = false);
@@ -323,6 +340,7 @@ class _SaleScreenState extends State<SaleScreen> {
   @override
   Widget build(BuildContext context) {
     final catalog = s.catalog;
+    if (!pdv && s.maintenance) return const MaintenanceScreen();
     if (_attract) return _AttractScreen(state: s, onStart: () => setState(() { _attract = false; _touch(); }));
     final categories = [...?catalog?.categories]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
     // KUI-007: "Destaques" and "Mais pedidos" are virtual categories over the same catalog.
@@ -344,6 +362,7 @@ class _SaleScreenState extends State<SaleScreen> {
             final menu = Column(children: [
               _header(),
               if (s.offline) _banner('Sem conexão: vendas pausadas até o servidor responder.', Brand.danger),
+              if (s.maintenance) _banner('Equipamento em manutenção: vendas novas bloqueadas. Você ainda pode suspender a venda e fechar o turno.', Brand.danger),
               if (pdv) _barcodeField(),
               _searchField(),
               _categoryBar(categories),
@@ -396,7 +415,7 @@ class _SaleScreenState extends State<SaleScreen> {
               label: const Text('Suspender venda'),
               style: _headerButton,
             ),
-            TextButton.icon(onPressed: s.offline ? null : _resume, icon: const Icon(Icons.history), label: const Text('Vendas suspensas'), style: _headerButton),
+            TextButton.icon(onPressed: s.offline || s.maintenance ? null : _resume, icon: const Icon(Icons.history), label: const Text('Vendas suspensas'), style: _headerButton),
           ],
           TextButton.icon(onPressed: s.offline ? null : _history, icon: const Icon(Icons.receipt_long_outlined), label: const Text('Minhas vendas'), style: _headerButton),
           IconButton(tooltip: 'Atalhos do teclado (F1)', onPressed: _showShortcuts, icon: const Icon(Icons.keyboard_outlined, color: Brand.cream100)),
@@ -820,5 +839,27 @@ class ShortcutsDialog extends StatelessWidget {
             ),
         ]),
         actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Fechar'))],
+      );
+}
+
+/// DEV-008: covers the kiosk until a manager ends the maintenance.
+class MaintenanceScreen extends StatelessWidget {
+  const MaintenanceScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(
+        backgroundColor: Brand.forest900,
+        body: Center(
+          child: Padding(
+            padding: EdgeInsets.all(32),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.build_outlined, size: 72, color: Brand.cream50),
+              SizedBox(height: 24),
+              Text('Em manutenção', textAlign: TextAlign.center, style: TextStyle(color: Brand.cream50, fontSize: 36, fontWeight: FontWeight.w800)),
+              SizedBox(height: 10),
+              Text('Este terminal volta em breve. Procure um atendente, por favor.', textAlign: TextAlign.center, style: TextStyle(color: Brand.forest100, fontSize: 20)),
+            ]),
+          ),
+        ),
       );
 }

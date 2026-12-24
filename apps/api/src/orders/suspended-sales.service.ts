@@ -102,6 +102,7 @@ export class SuspendedSalesService {
       if (to === 'RESUMED' && (await c.query(`SELECT 1 FROM orders WHERE device_id = $1 AND ${OPEN_ORDER_SQL}`, [p.deviceId])).rowCount) {
         throw new AppError('ACTIVE_ORDER_EXISTS', 409);
       }
+      if (to === 'RESUMED') await this.devices.requireInService(c, p);
       await c.query(
         `UPDATE suspended_sales SET status = $2, closed_at = now(), closed_by_device_id = $3, closed_by_operator_id = $4, close_key = $5 WHERE id = $1`,
         [id, to, p.deviceId, operatorId, key]);

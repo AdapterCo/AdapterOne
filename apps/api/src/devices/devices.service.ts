@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  DeviceEnrollRequest, DeviceHeartbeatRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest,
+  DeviceEnrollRequest, DeviceHeartbeatRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest,
 } from '@adapter/contracts';
 import type { PaymentProvider } from '@adapter/payment-adapters';
 import { PinPadPending, PrinterPending, ScannerPending } from '@adapter/peripheral-adapters';
@@ -24,7 +24,11 @@ const deviceView = (d: Record<string, any>) => ({
   id: d.id, branchId: d.branch_id, name: d.name, mode: d.mode, platform: d.platform, status: d.status,
   appVersion: d.app_version, lastSeenAt: d.last_seen_at ? (d.last_seen_at as Date).toISOString() : null,
   createdAt: (d.created_at as Date).toISOString(), health: d.health ?? null,
+  maintenanceSince: d.maintenance_since ? (d.maintenance_since as Date).toISOString() : null,
+  maintenanceReason: (d.maintenance_reason ?? null) as string | null, openOrder: d.open_order as boolean,
 });
+const OPEN_ORDER_COLUMN = `EXISTS (SELECT 1 FROM orders WHERE orders.tenant_id = devices.tenant_id AND orders.device_id = devices.id
+  AND (orders.status IN ('AWAITING_PAYMENT','PAYMENT_PENDING','PAYMENT_UNKNOWN') OR (orders.status = 'PAID' AND orders.acknowledged_at IS NULL))) AS open_order`;
 
 @Injectable()
 export class DevicesService {
@@ -54,12 +58,12 @@ export class DevicesService {
 
   async list(p: TenantAdmin) {
     return this.db.tx({ tenantId: p.tenantId }, async c =>
-      (await c.query('SELECT * FROM devices ORDER BY created_at DESC LIMIT 500')).rows.map(deviceView));
+      (await c.query(`SELECT *, ${OPEN_ORDER_COLUMN} FROM devices ORDER BY created_at DESC LIMIT 500`)).rows.map(deviceView));
   }
 
   async revoke(p: TenantAdmin, deviceId: string, cid: string) {
     return this.db.tx({ tenantId: p.tenantId, userId: p.userId }, async c => {
-      const d = (await c.query(`UPDATE devices SET status = 'REVOKED', revoked_at = COALESCE(revoked_at, now()) WHERE id = $1 RETURNING *`, [deviceId])).rows[0];
+      const d = (await c.query(`UPDATE devices SET status = 'REVOKED', revoked_at = COALESCE(revoked_at, now()) WHERE id = $1 RETURNING *, ${OPEN_ORDER_COLUMN}`, [deviceId])).rows[0];
       if (!d) throw notFound();
       await c.query('UPDATE device_credentials SET revoked_at = COALESCE(revoked_at, now()) WHERE device_id = $1', [deviceId]);
       await c.query('UPDATE device_tokens SET revoked_at = COALESCE(revoked_at, now()) WHERE device_id = $1', [deviceId]);
@@ -67,6 +71,32 @@ export class DevicesService {
       await this.audit.record(c, p.tenantId, { type: 'USER', id: p.userId }, 'DEVICE_REVOKED', 'device', deviceId, cid);
       return deviceView(d);
     });
+  }
+
+  /**
+   * DEV-008: blocks new sales on a device, or allows them again. Repeating a request changes nothing: the first reason and
+   * time stay, and only a real change is audited. An order that already exists is never interrupted.
+   */
+  async setMaintenance(p: TenantAdmin, deviceId: string, on: boolean, b: DeviceMaintenanceRequest, cid: string) {
+    return this.db.tx({ tenantId: p.tenantId, userId: p.userId }, async c => {
+      const d = (await c.query('SELECT status, maintenance_since FROM devices WHERE id = $1 FOR UPDATE', [deviceId])).rows[0];
+      if (!d) throw notFound();
+      if (d.status !== 'ACTIVE') throw new AppError('CONFLICT', 409, 'Device is revoked');
+      if ((d.maintenance_since !== null) !== on) {
+        await c.query('UPDATE devices SET maintenance_since = CASE WHEN $2 THEN now() END, maintenance_reason = $3 WHERE id = $1',
+          [deviceId, on, on ? b.reason ?? null : null]);
+        await this.audit.record(c, p.tenantId, { type: 'USER', id: p.userId }, on ? 'DEVICE_MAINTENANCE_STARTED' : 'DEVICE_MAINTENANCE_ENDED',
+          'device', deviceId, cid, on && b.reason ? { reason: b.reason } : {});
+      }
+      return deviceView((await c.query(`SELECT *, ${OPEN_ORDER_COLUMN} FROM devices WHERE id = $1`, [deviceId])).rows[0]);
+    });
+  }
+
+  /** DEV-008: called where a sale begins, never where an existing order is paid, cancelled or finished. */
+  async requireInService(c: Client, p: DevicePrincipal) {
+    if ((await c.query('SELECT 1 FROM devices WHERE id = $1 AND maintenance_since IS NOT NULL', [p.deviceId])).rowCount) {
+      throw new AppError('DEVICE_MAINTENANCE', 409, 'This device is under maintenance');
+    }
   }
 
   async createOperator(p: TenantAdmin, b: OperatorCreateRequest, cid: string) {
@@ -166,7 +196,7 @@ export class DevicesService {
   async config(p: DevicePrincipal) {
     return this.db.tx({ tenantId: p.tenantId }, async c => {
       const r = (await c.query(
-        `SELECT d.mode, t.name AS tenant_name, b.name AS branch_name FROM devices d
+        `SELECT d.mode, d.maintenance_since IS NOT NULL AS maintenance, t.name AS tenant_name, b.name AS branch_name FROM devices d
          JOIN tenants t ON t.id = d.tenant_id JOIN branches b ON b.tenant_id = d.tenant_id AND b.id = d.branch_id
          WHERE d.id = $1`, [p.deviceId])).rows[0];
       const caps = this.provider.capabilities();
@@ -177,16 +207,16 @@ export class DevicesService {
       return {
         deviceId: p.deviceId, tenantName: r.tenant_name, branchName: r.branch_name, mode: r.mode,
         paymentMethods: [...caps.methods], simulation: caps.simulated, catalogPublicKey: this.signer.publicKeyBase64,
-        catalogKeyId: this.signer.keyId, serverTime: new Date().toISOString(), peripherals,
+        catalogKeyId: this.signer.keyId, maintenance: r.maintenance as boolean, serverTime: new Date().toISOString(), peripherals,
       };
     });
   }
 
   async heartbeat(p: DevicePrincipal, b: DeviceHeartbeatRequest) {
-    await this.db.tx({ tenantId: p.tenantId }, c => c.query(
-      'UPDATE devices SET last_seen_at = now(), app_version = $2, health = $3 WHERE id = $1',
+    const r = await this.db.tx({ tenantId: p.tenantId }, c => c.query(
+      'UPDATE devices SET last_seen_at = now(), app_version = $2, health = $3 WHERE id = $1 RETURNING maintenance_since IS NOT NULL AS maintenance',
       [p.deviceId, b.appVersion, { pinpad: b.pinpad, printer: b.printer, scanner: b.scanner, connectivity: b.connectivity, pendingLocalEvents: b.pendingLocalEvents }]));
-    return { ok: true, serverTime: new Date().toISOString() };
+    return { ok: true, serverTime: new Date().toISOString(), maintenance: r.rows[0].maintenance as boolean };
   }
 
   // ---------- operators (PDV) ----------

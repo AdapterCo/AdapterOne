@@ -30,7 +30,8 @@
         "VERSION_CONFLICT",
         "SHIFT_REQUIRED",
         "COUPON_INVALID",
-        "PASSWORD_CHANGE_REQUIRED"
+        "PASSWORD_CHANGE_REQUIRED",
+        "DEVICE_MAINTENANCE"
       ]
     },
     "message": {

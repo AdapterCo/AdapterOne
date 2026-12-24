@@ -50,7 +50,7 @@ export const ErrorCode = z.enum([
   'PAYMENT_BLOCKED', 'PAYMENT_METHOD_UNAVAILABLE', 'CANNOT_CANCEL', 'MFA_REQUIRED',
   'INVALID_MFA_CODE', 'TOO_MANY_ATTEMPTS', 'RATE_LIMITED', 'PAYLOAD_TOO_LARGE',
   'UNSUPPORTED_MEDIA_TYPE', 'INTERNAL_ERROR', 'OPERATOR_REQUIRED', 'NOT_PAID', 'DEVICE_REVOKED',
-    'VERSION_CONFLICT', 'SHIFT_REQUIRED', 'COUPON_INVALID', 'PASSWORD_CHANGE_REQUIRED',
+    'VERSION_CONFLICT', 'SHIFT_REQUIRED', 'COUPON_INVALID', 'PASSWORD_CHANGE_REQUIRED', 'DEVICE_MAINTENANCE',
 ]);
 export const ApiError = z.object({
   error: ErrorCode,
@@ -154,13 +154,23 @@ export const DeviceConfig = z.object({
   /** True only when the server runs the development simulator. Never in production. */
   simulation: z.boolean(),
   catalogPublicKey: z.string(),
+  /** DEV-008: no new sales on this device until a manager ends it. */
+  maintenance: z.boolean(),
   serverTime: IsoDateTime,
 });
 export const Device = z.object({
   id: Uuid, branchId: Uuid, name: z.string(), mode: DeviceMode, platform: DevicePlatform,
   status: DeviceStatus, appVersion: z.string().nullable(), lastSeenAt: IsoDateTime.nullable(),
   createdAt: IsoDateTime,
+  maintenanceSince: IsoDateTime.nullable(), maintenanceReason: z.string().nullable(),
+  /** An order is still open on the device (awaiting, pending or uncertain payment, or paid and not finished). */
+  openOrder: z.boolean(),
 });
+/** DEV-008: the reason is internal (One Manager and audit); the device shows a generic message. */
+export const DeviceMaintenanceRequest = z.strictObject({
+  reason: z.string().trim().min(3).max(120).regex(/^[^\p{Cc}]+$/u).optional(),
+});
+export const DeviceHeartbeatResponse = z.object({ ok: z.literal(true), serverTime: IsoDateTime, maintenance: z.boolean() });
 export const DeviceHeartbeatRequest = z.strictObject({
   appVersion: z.string().max(40),
   pinpad: z.enum(['READY', 'NOT_CONFIGURED', 'ERROR', 'UNKNOWN']),
@@ -574,6 +584,7 @@ export type DeviceTokenRequest = z.infer<typeof DeviceTokenRequest>;
 export type DeviceToken = z.infer<typeof DeviceToken>;
 export type DeviceConfig = z.infer<typeof DeviceConfig>;
 export type Device = z.infer<typeof Device>;
+export type DeviceMaintenanceRequest = z.infer<typeof DeviceMaintenanceRequest>;
 export type DeviceHeartbeatRequest = z.infer<typeof DeviceHeartbeatRequest>;
 export type OperatorCreateRequest = z.infer<typeof OperatorCreateRequest>;
 export type OperatorSession = z.infer<typeof OperatorSession>;

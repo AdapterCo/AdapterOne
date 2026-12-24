@@ -20,6 +20,7 @@ class DeviceConfig {
         paymentMethods = [for (final m in j['paymentMethods'] as List) m as String],
         simulation = j['simulation'] as bool,
         catalogPublicKey = j['catalogPublicKey'] as String,
+        maintenance = j['maintenance'] == true,
         peripherals = [for (final p in (j['peripherals'] as List? ?? const [])) Map<String, dynamic>.from(p as Map)];
   final String deviceId;
   final String tenantName;
@@ -28,6 +29,7 @@ class DeviceConfig {
   final List<String> paymentMethods;
   final bool simulation;
   final String catalogPublicKey;
+  final bool maintenance;
   final List<Map<String, dynamic>> peripherals;
   bool get isPdv => mode == 'PDV';
 }
@@ -53,6 +55,9 @@ class AppState extends ChangeNotifier {
   String? operatorName;
   Map<String, dynamic>? shift;
   bool offline = false;
+
+  /// DEV-008: a manager blocked new sales on this device. The server enforces it; this only drives the screens.
+  bool maintenance = false;
   String? notice;
   Timer? _timer;
   DeviceCredentials? _creds;
@@ -108,6 +113,7 @@ class AppState extends ChangeNotifier {
       return _revoked();
     }
     config = cfg;
+    maintenance = cfg.maintenance;
     await refreshCatalog();
     _startTimers();
     _go(cfg.isPdv && api.operatorToken == null ? Phase.operatorSignIn : Phase.ready);
@@ -208,6 +214,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setMaintenance(bool on) {
+    if (maintenance == on) return;
+    maintenance = on;
+    notifyListeners();
+  }
+
   void _startTimers() {
     _timer?.cancel();
     var tick = 0;
@@ -221,7 +233,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _heartbeat() async {
     try {
-      await api.post('/v1/device/heartbeat', {
+      final beat = await api.post('/v1/device/heartbeat', {
         'appVersion': AppConfig.appVersion,
         // No pin pad / printer integration yet (PayGo kit pending): reported honestly.
         'pinpad': 'NOT_CONFIGURED',
@@ -230,6 +242,7 @@ class AppState extends ChangeNotifier {
         'connectivity': offline ? 'OFFLINE' : 'ONLINE',
         'pendingLocalEvents': 0,
       });
+      setMaintenance(beat is Map && beat['maintenance'] == true);
       if (config?.isPdv == true && api.operatorToken != null) {
         try {
           final latest = await api.get('/v1/device/shift') as Map<String, dynamic>?;

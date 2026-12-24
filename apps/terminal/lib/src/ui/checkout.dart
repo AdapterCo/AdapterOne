@@ -99,6 +99,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         return;
       }
       if (e.code == 'ACTIVE_ORDER_EXISTS') return _resumeOpenOrder();
+      if (e.code == 'DEVICE_MAINTENANCE') {
+        // Nothing was created: the sale screen explains it.
+        widget.state.setMaintenance(true);
+        if (mounted) Navigator.of(context).pop(false);
+        return;
+      }
       if (e.code == 'COUPON_INVALID') {
         // The coupon stopped applying (limit reached, expired, cart changed). Nothing was created:
         // drop it and go back to the cart so the customer decides with the real price.

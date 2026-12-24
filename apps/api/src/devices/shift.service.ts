@@ -109,6 +109,7 @@ export class ShiftService {
         if (existing.operator_id !== operatorId) throw new AppError('CONFLICT', 409, 'Another operator has an open shift on this device');
         return view(existing);
       }
+      await this.devices.requireInService(c, p);
       const row = (await c.query(`INSERT INTO operator_shifts(tenant_id, branch_id, device_id, operator_id, status) VALUES ($1,$2,$3,$4,'OPEN') RETURNING *`, [p.tenantId, p.branchId, p.deviceId, operatorId])).rows[0];
       await this.audit.record(c, p.tenantId, { type: 'OPERATOR', id: operatorId }, 'SHIFT_OPENED', 'operator_shift', row.id, cid);
       return view(row);

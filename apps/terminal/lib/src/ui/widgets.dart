@@ -122,6 +122,7 @@ String describeError(Object e) {
     'PAYMENT_METHOD_UNAVAILABLE': 'Forma de pagamento indisponível neste equipamento.',
     'FORBIDDEN': 'Operação não permitida neste equipamento.',
     'COUPON_INVALID': 'Cupom não aplicável.',
+    'DEVICE_MAINTENANCE': 'Este equipamento está em manutenção.',
   };
   for (final entry in map.entries) {
     if (code.contains(entry.key)) return entry.value;

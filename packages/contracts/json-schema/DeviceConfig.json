@@ -37,6 +37,9 @@
     "catalogPublicKey": {
       "type": "string"
     },
+    "maintenance": {
+      "type": "boolean"
+    },
     "serverTime": {
       "type": "string",
       "format": "date-time",
@@ -51,6 +54,7 @@
     "paymentMethods",
     "simulation",
     "catalogPublicKey",
+    "maintenance",
     "serverTime"
   ]
 }

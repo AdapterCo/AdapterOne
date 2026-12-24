@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Req, StreamableFile, UseGuards } from '@nestjs/common';
 import {
-  BranchCreateRequest, CatalogImportRequest, CategoryUpsert, CouponCreateRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
+  BranchCreateRequest, CatalogImportRequest, CategoryUpsert, CouponCreateRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
   ModifierCreateRequest, ModifierGroupCreateRequest, MultibuyOfferCreateRequest, QuantityDiscountCreateRequest, PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import type { FastifyRequest } from 'fastify';
@@ -90,6 +90,16 @@ export class AdminController {
   @Post('devices/:id/revoke') @HttpCode(200) @Roles('OWNER', 'MANAGER')
   revoke(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
     return this.devices.revoke(p, uuidParam(id), String(r.id));
+  }
+
+  @Post('devices/:id/maintenance') @HttpCode(200) @Roles('OWNER', 'MANAGER')
+  startMaintenance(@Principal() p: TenantAdmin, @Param('id') id: string, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.devices.setMaintenance(p, uuidParam(id), true, parse(DeviceMaintenanceRequest, b ?? {}), String(r.id));
+  }
+
+  @Post('devices/:id/maintenance/end') @HttpCode(200) @Roles('OWNER', 'MANAGER')
+  endMaintenance(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
+    return this.devices.setMaintenance(p, uuidParam(id), false, {}, String(r.id));
   }
 
   @Get('operators') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')

@@ -285,6 +285,7 @@ export class OrdersService {
     return this.db.tx({ tenantId: p.tenantId }, async c => {
       const operatorId = await this.devices.resolveOperator(c, p, operatorToken);
       await this.requireOpenShift(c, p, operatorId);
+      await this.devices.requireInService(c, p);
       const lines = this.normalize(req);
       const priced = await this.price(c, p.branchId, p.mode, lines);
       const coupon = req.couponCode ? await this.coupons.evaluate(c, p, req.couponCode, priced.totalMinor, false) : null;
@@ -319,6 +320,7 @@ export class OrdersService {
           if ((await c.query(`SELECT 1 FROM orders WHERE device_id = $1 AND ${OPEN_ORDER_SQL}`, [p.deviceId])).rowCount) {
             throw new AppError('ACTIVE_ORDER_EXISTS', 409);
           }
+          await this.devices.requireInService(c, p);
           // Lock stock rows in a stable order to avoid deadlocks between concurrent sales. KSEL-006: the components the
           // chosen options point at are locked too, before pricing (same position in the lock order as plain items).
           const optionIds = [...new Set(lines.flatMap(l => l.modifierIds ?? []))];

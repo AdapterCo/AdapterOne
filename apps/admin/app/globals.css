@@ -134,6 +134,8 @@ td.num, th.num { text-align: right; }
 
 /* ---------- forms ---------- */
 form.inline { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+form.stack { display: grid; gap: 6px; justify-items: start; margin-bottom: 8px; }
+td form.stack input { width: 100%; min-width: 130px; }
 td form.inline { flex-wrap: nowrap; align-items: center; }
 td .msg { font-size: 12.5px; padding: 6px 9px; max-width: 260px; }
 .table-scroll { overflow-x: auto; }

@@ -269,6 +269,18 @@ export async function revokeDevice(_: ActionResult | null, d: FormData) {
   });
 }
 
+export async function setDeviceMaintenance(_: ActionResult | null, d: FormData) {
+  return run('/devices', async () => {
+    const start = s(d, 'on') === '1';
+    const reason = s(d, 'reason').trim();
+    const r = await api<{ openOrder: boolean }>('POST', `/v1/admin/devices/${encodeURIComponent(s(d, 'id'))}/maintenance${start ? '' : '/end'}`, start && reason ? { reason } : {});
+    if (!start) return 'Manutenção encerrada. O equipamento volta a vender em até 1 minuto.';
+    return r.openOrder
+      ? 'Vendas novas bloqueadas. Há um pedido em andamento neste equipamento: espere terminar antes de desligá-lo.'
+      : 'Equipamento em manutenção. Vendas novas estão bloqueadas.';
+  });
+}
+
 export async function createOperator(_: ActionResult | null, d: FormData) {
   return run('/devices', async () => {
     await api('POST', '/v1/admin/operators', { name: s(d, 'name'), branchId: s(d, 'branchId') || null, accessCode: s(d, 'accessCode') });
