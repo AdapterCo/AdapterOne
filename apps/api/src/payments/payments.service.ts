@@ -185,16 +185,17 @@ export class PaymentsService {
     return stale.length;
   }
 
-  async incidents(p: TenantAdmin) {
+  async incidents(p: TenantAdmin, branchId?: string) {
     return this.db.tx({ tenantId: p.tenantId }, async c => (await c.query(
-      `SELECT i.*, u.name AS resolved_by_name, o.service_number, o.business_date::text AS business_date, p.amount_minor, p.status AS payment_status
+      `SELECT i.*, u.name AS resolved_by_name, o.service_number, o.branch_id, o.business_date::text AS business_date, p.amount_minor, p.status AS payment_status
        FROM incidents i
        LEFT JOIN users u ON u.id = i.resolved_by
        LEFT JOIN payments p ON p.tenant_id = i.tenant_id AND p.id = i.payment_id
        LEFT JOIN orders o ON o.tenant_id = i.tenant_id AND o.id = i.order_id
-       ORDER BY (i.status = 'OPEN') DESC, i.created_at DESC LIMIT 200`)).rows.map(x => ({
+       WHERE ($1::uuid IS NULL OR o.branch_id = $1)
+       ORDER BY (i.status = 'OPEN') DESC, i.created_at DESC LIMIT 200`, [branchId ?? null])).rows.map(x => ({
       id: x.id, kind: x.kind, paymentId: x.payment_id, orderId: x.order_id, status: x.status, createdAt: (x.created_at as Date).toISOString(),
-      serviceNumber: x.service_number, businessDate: x.business_date, amountMinor: x.amount_minor, paymentStatus: x.payment_status,
+      branchId: x.branch_id, serviceNumber: x.service_number, businessDate: x.business_date, amountMinor: x.amount_minor, paymentStatus: x.payment_status,
       resolvedAt: (x.resolved_at as Date | null)?.toISOString() ?? null, resolvedBy: x.resolved_by_name, note: x.resolution_note,
     })));
   }

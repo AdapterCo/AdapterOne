@@ -1,13 +1,14 @@
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { api } from '@/lib/api';
+import { branchScope } from '@/lib/branch';
 import { when } from '@/lib/format';
 import { createEnrollmentCode, createOperator, revokeDevice, setDeviceMaintenance } from '../actions';
 import { StatusBadge } from '@/components/StatusBadge';
 
 export default async function DevicesPage() {
-  const [devices, branches, health] = await Promise.all([
-    api<any[]>('GET', '/v1/admin/devices'),
-    api<any[]>('GET', '/v1/admin/branches'),
+  const { branches, branchId, query } = await branchScope();
+  const [devices, health] = await Promise.all([
+    api<any[]>('GET', `/v1/admin/devices${query}`),
     api<any>('GET', '/health'),
   ]);
   const branchName = new Map(branches.map(b => [b.id, b.name]));
@@ -88,7 +89,7 @@ export default async function DevicesPage() {
               <div className="field"><label htmlFor="ec-mode">Modo</label>
                 <select id="ec-mode" name="mode"><option value="KIOSK">One Kiosk (autoatendimento)</option><option value="PDV">One POS (caixa assistido)</option></select></div>
               <div className="field"><label htmlFor="ec-branch">Loja</label>
-                <select id="ec-branch" name="branchId" required>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
+                <select key={branchId} id="ec-branch" name="branchId" defaultValue={branchId || undefined} required>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
               <Submit>Gerar código de ativação</Submit>
             </div>
           </ActionForm>
@@ -99,7 +100,7 @@ export default async function DevicesPage() {
             <div className="grid" style={{ gap: 10 }}>
               <div className="field"><label htmlFor="op-name">Nome</label><input id="op-name" name="name" required minLength={2} maxLength={80} /></div>
               <div className="field"><label htmlFor="op-branch">Loja</label>
-                <select id="op-branch" name="branchId"><option value="">Todas as lojas</option>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
+                <select key={branchId} id="op-branch" name="branchId" defaultValue={branchId}><option value="">Todas as lojas</option>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
               <div className="field"><label htmlFor="op-code">Código de acesso (6–12 dígitos)</label>
                 <input id="op-code" name="accessCode" type="password" inputMode="numeric" pattern="\d{6,12}" required autoComplete="new-password" /></div>
               <Submit>Criar operador</Submit>

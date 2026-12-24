@@ -33,6 +33,9 @@ function toggle(action: string): boolean {
   throw notFound();
 }
 
+/** Store filter of the listings. It only narrows what the company's session can already see; a malformed id is not found. */
+const branchFilter = (v?: string) => (v ? uuidParam(v) : undefined);
+
 @Controller('v1/admin')
 @UseGuards(AdminGuard)
 export class AdminController {
@@ -72,7 +75,7 @@ export class AdminController {
 
   // ---------- coupons (KEND-002, PRICE-005, PRICE-009) ----------
   @Get('coupons') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
-  listCoupons(@Principal() p: TenantAdmin) { return this.coupons.list(p); }
+  listCoupons(@Principal() p: TenantAdmin, @Query('branchId') branchId?: string) { return this.coupons.list(p, branchFilter(branchId)); }
 
   @Post('coupons') @Roles('OWNER', 'MANAGER')
   createCoupon(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
@@ -117,11 +120,11 @@ export class AdminController {
   }
 
   @Get('devices') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
-  listDevices(@Principal() p: TenantAdmin) { return this.devices.list(p); }
+  listDevices(@Principal() p: TenantAdmin, @Query('branchId') branchId?: string) { return this.devices.list(p, branchFilter(branchId)); }
 
   @Get('shifts') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
   listShifts(@Principal() p: TenantAdmin, @Query('branchId') branchId?: string) {
-    return this.shifts.adminList(p, branchId ? uuidParam(branchId) : undefined);
+    return this.shifts.adminList(p, branchFilter(branchId));
   }
 
   @Post('devices/enrollment-codes') @Roles('OWNER', 'MANAGER')
@@ -145,7 +148,7 @@ export class AdminController {
   }
 
   @Get('operators') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
-  listOperators(@Principal() p: TenantAdmin) { return this.devices.listOperators(p); }
+  listOperators(@Principal() p: TenantAdmin, @Query('branchId') branchId?: string) { return this.devices.listOperators(p, branchFilter(branchId)); }
 
   @Post('operators/:id/disable') @HttpCode(200) @Roles('OWNER', 'MANAGER')
   disableOperator(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
@@ -235,7 +238,7 @@ export class AdminController {
 
   // ---------- promotions (PRICE-002) ----------
   @Get('promotions') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
-  listPromotions(@Principal() p: TenantAdmin) { return this.catalog.listPromotions(p); }
+  listPromotions(@Principal() p: TenantAdmin, @Query('branchId') branchId?: string) { return this.catalog.listPromotions(p, branchFilter(branchId)); }
 
   @Post('promotions') @Roles('OWNER', 'MANAGER')
   createPromotion(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
@@ -303,7 +306,7 @@ export class AdminController {
 
   // ---------- scheduled price changes (PRICE-002) ----------
   @Get('price-changes') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
-  listPriceChanges(@Principal() p: TenantAdmin) { return this.catalog.listPriceChanges(p); }
+  listPriceChanges(@Principal() p: TenantAdmin, @Query('branchId') branchId?: string) { return this.catalog.listPriceChanges(p, branchFilter(branchId)); }
 
   @Post('price-changes') @Roles('OWNER', 'MANAGER')
   createPriceChange(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
@@ -326,8 +329,8 @@ export class AdminController {
   }
 
   @Get('orders') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
-  listOrders(@Principal() p: TenantAdmin, @Query('status') status?: string) {
-    return this.orders.adminList(p, status ? parse(OrderStatus, status) : undefined);
+  listOrders(@Principal() p: TenantAdmin, @Query('status') status?: string, @Query('branchId') branchId?: string) {
+    return this.orders.adminList(p, status ? parse(OrderStatus, status) : undefined, branchFilter(branchId));
   }
 
   @Post('payments/:id/query') @HttpCode(200) @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
@@ -336,7 +339,7 @@ export class AdminController {
   }
 
   @Get('incidents') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
-  incidents(@Principal() p: TenantAdmin) { return this.payments.incidents(p); }
+  incidents(@Principal() p: TenantAdmin, @Query('branchId') branchId?: string) { return this.payments.incidents(p, branchFilter(branchId)); }
 
   @Post('incidents/:id/resolve') @HttpCode(200) @Roles('OWNER', 'MANAGER')
   resolveIncident(@Principal() p: TenantAdmin, @Param('id') id: string, @Body() b: unknown, @Req() r: FastifyRequest) {
@@ -344,7 +347,7 @@ export class AdminController {
   }
 
   @Get('overview') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
-  overview(@Principal() p: TenantAdmin) { return this.orders.overview(p); }
+  overview(@Principal() p: TenantAdmin, @Query('branchId') branchId?: string) { return this.orders.overview(p, branchFilter(branchId)); }
 
   @Get('audit') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
   auditTrail(@Principal() p: TenantAdmin) {

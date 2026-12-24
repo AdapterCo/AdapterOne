@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { StatusBadge } from '@/components/StatusBadge';
 import { api } from '@/lib/api';
+import { branchScope } from '@/lib/branch';
 import { when } from '@/lib/format';
 import { setOperatorStatus } from '../actions';
 
@@ -11,7 +12,8 @@ type Operator = {
 };
 
 export default async function OperatorsPage() {
-  const operators = await api<Operator[]>('GET', '/v1/admin/operators');
+  const { query } = await branchScope();
+  const operators = await api<Operator[]>('GET', `/v1/admin/operators${query}`);
   return (
     <>
       <div className="page-head">

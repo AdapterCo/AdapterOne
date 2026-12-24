@@ -1,5 +1,6 @@
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { api } from '@/lib/api';
+import { branchScope } from '@/lib/branch';
 import { Badge, money, PAYMENT_STATUS, when } from '@/lib/format';
 import { queryPayment, resolveIncident } from '../actions';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -11,7 +12,8 @@ const KIND: Record<string, string> = {
 };
 
 export default async function IncidentsPage() {
-  const [incidents, session] = await Promise.all([api<any[]>('GET', '/v1/admin/incidents'), api<any>('GET', '/v1/admin/auth/session')]);
+  const { query } = await branchScope();
+  const [incidents, session] = await Promise.all([api<any[]>('GET', `/v1/admin/incidents${query}`), api<any>('GET', '/v1/admin/auth/session')]);
   const canResolve = session.role === 'OWNER' || session.role === 'MANAGER';
   return (
     <>

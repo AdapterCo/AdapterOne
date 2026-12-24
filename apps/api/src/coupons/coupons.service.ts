@@ -80,9 +80,10 @@ export class CouponsService {
   }
 
   // ---------- admin ----------
-  async list(p: TenantAdmin) {
+  /** A store filter keeps the coupons valid in every store. */
+  async list(p: TenantAdmin, branchId?: string) {
     return this.db.tx({ tenantId: p.tenantId }, async c =>
-      (await c.query('SELECT * FROM coupons ORDER BY active DESC, created_at DESC LIMIT 500')).rows.map(view));
+      (await c.query('SELECT * FROM coupons WHERE ($1::uuid IS NULL OR branch_id = $1 OR branch_id IS NULL) ORDER BY active DESC, created_at DESC LIMIT 500', [branchId ?? null])).rows.map(view));
   }
 
   async create(p: TenantAdmin, b: CouponCreateRequest, cid: string) {

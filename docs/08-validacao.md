@@ -671,3 +671,19 @@ encerrou um incidente antigo cujo pagamento já estava confirmado. O app Windows
 a ativação que já existia.
 
 **Não validado:** execução do CI no GitHub, build release, digitação no teclado de um Android real e VPS.
+
+## One Manager: menu em grupos e seletor de loja — MORG-005 parcial (2026-12-24)
+
+**Implementado:** filtro `branchId` nas listagens de pedidos, incidentes, turnos, dispositivos, operadores, cupons, promoções e preços
+agendados e na Visão geral; menu em Operação, Negócio e Administração; barra superior com caminho, loja e conta; gaveta até 900 px.
+Sem migration. Decisões na ADR 0032.
+
+**Testes executados:** API 133/133 (4 novos: filtro por loja e soma das lojas igual ao total; operador e cupom de todas as lojas; promoções
+e preços; loja de outra empresa e id malformado). Painel 4/4 (2 novos), typecheck e build sem erros; contracts 7/7; payment-adapters 5/5;
+peripheral-adapters 4/4; simulador 3/3; fundação 11/11. O app não mudou e não foi testado de novo.
+
+**No navegador (local, 1024 e 375 px):** com uma loja só, o topo mostra o nome dela. Com duas, a escolha filtrou Pedidos, Turnos,
+Dispositivos, Catálogo e Visão geral, continuou valendo entre as páginas e veio marcada nos formulários de Dispositivos. Troca por teclado, gaveta
+com foco e Esc, e saída limpando os cookies conferidas.
+
+**Não validado:** VPS, leitor de tela, zoom de 200% e navegadores além do Chromium.

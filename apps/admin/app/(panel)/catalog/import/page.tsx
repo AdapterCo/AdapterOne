@@ -1,12 +1,11 @@
 import Link from 'next/link';
 import { CatalogImport } from '@/components/CatalogImport';
-import { api } from '@/lib/api';
+import { branchScope } from '@/lib/branch';
 
 /** CAT-004: batch import with a mandatory preview. */
-export default async function ImportPage({ searchParams }: { searchParams: Promise<{ branch?: string }> }) {
-  const branches = await api<any[]>('GET', '/v1/admin/branches');
-  const { branch } = await searchParams;
-  const b = branches.find(x => x.id === branch) ?? branches[0];
+export default async function ImportPage() {
+  const { branches, branchId } = await branchScope();
+  const b = branches.find(x => x.id === branchId) ?? branches[0];
   return (
     <>
       <div className="page-head">

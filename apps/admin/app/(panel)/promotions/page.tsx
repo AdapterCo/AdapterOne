@@ -1,6 +1,7 @@
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { StatusBadge } from '@/components/StatusBadge';
 import { api } from '@/lib/api';
+import { branchScope } from '@/lib/branch';
 import { money, when } from '@/lib/format';
 import { cancelPromotion, createPromotion } from '../actions';
 
@@ -28,9 +29,9 @@ const STATUS: Record<Promotion['status'], [string, string]> = {
 };
 
 export default async function PromotionsPage() {
-  const [promotions, branches, products] = await Promise.all([
-    api<Promotion[]>('GET', '/v1/admin/promotions'),
-    api<{ id: string; name: string }[]>('GET', '/v1/admin/branches'),
+  const { branches, branchId, query } = await branchScope();
+  const [promotions, products] = await Promise.all([
+    api<Promotion[]>('GET', `/v1/admin/promotions${query}`),
     api<any[]>('GET', '/v1/admin/products'),
   ]);
   const branchName = new Map(branches.map(b => [b.id, b.name]));
@@ -94,7 +95,7 @@ export default async function PromotionsPage() {
           <ActionForm action={createPromotion} className="">
             <div className="grid grid-2" style={{ gap: 10 }}>
               <div className="field"><label htmlFor="pr-branch">Loja</label>
-                <select id="pr-branch" name="branchId" required>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
+                <select key={branchId} id="pr-branch" name="branchId" defaultValue={branchId || undefined} required>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
               <div className="field"><label htmlFor="pr-variant">Item (preço normal por loja)</label>
                 <select id="pr-variant" name="variantId" required>
                   {variants.map(v => (

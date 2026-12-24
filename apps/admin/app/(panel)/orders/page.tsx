@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { api } from '@/lib/api';
+import { branchScope } from '@/lib/branch';
 import { Badge, money, ORDER_STATUS, PAYMENT_STATUS, percent, when } from '@/lib/format';
 
 const FILTERS = ['', 'AWAITING_PAYMENT', 'PAYMENT_PENDING', 'PAYMENT_UNKNOWN', 'PAID', 'CANCELLED'];
@@ -7,7 +8,10 @@ const FILTERS = ['', 'AWAITING_PAYMENT', 'PAYMENT_PENDING', 'PAYMENT_UNKNOWN', '
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   const { status = '' } = await searchParams;
   const valid = FILTERS.includes(status) ? status : '';
-  const orders = await api<any[]>('GET', `/v1/admin/orders${valid ? `?status=${valid}` : ''}`);
+  const { branches, branchId, query } = await branchScope();
+  const orders = await api<any[]>('GET', `/v1/admin/orders${query}${valid ? `${query ? '&' : '?'}status=${valid}` : ''}`);
+  const names = new Map(branches.map(b => [b.id, b.name]));
+  const showStore = !branchId && branches.length > 1;
   return (
     <>
       <div className="page-head">
@@ -30,8 +34,9 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           <tbody>
             {orders.map(o => (
               <tr key={o.id}>
-                <td className="num">
+                <td className="num" style={{ whiteSpace: 'nowrap' }}>
                   <b>{o.serviceNumber}</b><div className="muted" style={{ fontSize: 12 }}>{o.businessDate}</div>
+                  {showStore && <div className="muted" style={{ fontSize: 12 }}>{names.get(o.branchId)}</div>}
                   {o.fulfillment && <div style={{ fontSize: 12, marginTop: 4 }}>{o.fulfillment === 'DINE_IN' ? 'Comer aqui' : 'Para levar'}</div>}
                 </td>
                 <td>

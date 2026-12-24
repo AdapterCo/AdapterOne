@@ -57,9 +57,9 @@ export class DevicesService {
     });
   }
 
-  async list(p: TenantAdmin) {
+  async list(p: TenantAdmin, branchId?: string) {
     return this.db.tx({ tenantId: p.tenantId }, async c =>
-      (await c.query(`SELECT *, ${OPEN_ORDER_COLUMN} FROM devices ORDER BY created_at DESC LIMIT 500`)).rows.map(deviceView));
+      (await c.query(`SELECT *, ${OPEN_ORDER_COLUMN} FROM devices WHERE ($1::uuid IS NULL OR branch_id = $1) ORDER BY created_at DESC LIMIT 500`, [branchId ?? null])).rows.map(deviceView));
   }
 
   async revoke(p: TenantAdmin, deviceId: string, cid: string) {
@@ -140,7 +140,7 @@ export class DevicesService {
   }
 
   /** STAFF-003: operators with branch, status, live sessions and any open shift. Never returns access codes. */
-  async listOperators(p: TenantAdmin) {
+  async listOperators(p: TenantAdmin, branchId?: string) {
     return this.db.tx({ tenantId: p.tenantId }, async c => (await c.query(
       `SELECT o.id, o.name, o.branch_id, b.name AS branch_name, o.status, o.created_at,
               (SELECT count(*)::int FROM operator_sessions s
@@ -148,7 +148,7 @@ export class DevicesService {
               (SELECT sh.id FROM operator_shifts sh
                 WHERE sh.tenant_id = o.tenant_id AND sh.operator_id = o.id AND sh.status = 'OPEN' LIMIT 1) AS open_shift_id
        FROM operators o LEFT JOIN branches b ON b.tenant_id = o.tenant_id AND b.id = o.branch_id
-       WHERE o.tenant_id = $1 ORDER BY o.name`, [p.tenantId])).rows.map(r => ({
+       WHERE o.tenant_id = $1 AND ($2::uuid IS NULL OR o.branch_id = $2 OR o.branch_id IS NULL) ORDER BY o.name`, [p.tenantId, branchId ?? null])).rows.map(r => ({
       id: r.id as string, name: r.name as string, branchId: (r.branch_id as string | null) ?? null, branchName: (r.branch_name as string | null) ?? null,
       status: r.status as string, createdAt: (r.created_at as Date).toISOString(),
       activeSessions: r.active_sessions as number, openShiftId: (r.open_shift_id as string | null) ?? null,

@@ -1,15 +1,19 @@
 import Link from 'next/link';
 import { api } from '@/lib/api';
+import { branchScope } from '@/lib/branch';
 import { Badge, money, ORDER_STATUS, when } from '@/lib/format';
 
 export default async function Dashboard() {
+  const { branches, branchId, query } = await branchScope();
   const [today, orders, devices] = await Promise.all([
-    api<any>('GET', '/v1/admin/overview'),
-    api<any[]>('GET', '/v1/admin/orders'),
-    api<any[]>('GET', '/v1/admin/devices'),
+    api<any>('GET', `/v1/admin/overview${query}`),
+    api<any[]>('GET', `/v1/admin/orders${query}`),
+    api<any[]>('GET', `/v1/admin/devices${query}`),
   ]);
   const online = devices.filter(d => d.status === 'ACTIVE' && d.lastSeenAt && Date.now() - Date.parse(d.lastSeenAt) < 5 * 60_000);
   const simulated = orders.some(o => o.payments.some((p: any) => p.simulated));
+  const names = new Map(branches.map(b => [b.id, b.name]));
+  const showStore = !branchId && branches.length > 1;
   return (
     <>
       <div className="page-head">
@@ -37,7 +41,7 @@ export default async function Dashboard() {
             {orders.slice(0, 8).map(o => (
               <tr key={o.id}>
                 <td className="num"><b>{o.serviceNumber}</b></td>
-                <td>{o.channel === 'PDV' ? 'One POS' : 'One Kiosk'}</td>
+                <td>{o.channel === 'PDV' ? 'One POS' : 'One Kiosk'}{showStore && <div className="muted" style={{ fontSize: 12 }}>{names.get(o.branchId)}</div>}</td>
                 <td><Badge map={ORDER_STATUS} value={o.status} /></td>
                 <td className="num">{money(o.totalMinor)}</td>
                 <td>{when(o.createdAt)}</td>

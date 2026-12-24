@@ -1,6 +1,7 @@
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { StatusBadge } from '@/components/StatusBadge';
 import { api } from '@/lib/api';
+import { branchScope } from '@/lib/branch';
 import { money, percent, when } from '@/lib/format';
 import { createCoupon, setCouponActive } from '../actions';
 
@@ -13,9 +14,9 @@ type Coupon = {
 const CHANNEL: Record<string, string> = { KIOSK: 'Totem', PDV: 'Caixa' };
 
 export default async function CouponsPage() {
-  const [coupons, branches] = await Promise.all([
-    api<Coupon[]>('GET', '/v1/admin/coupons'),
-    api<{ id: string; name: string }[]>('GET', '/v1/admin/branches'),
+  const { branches, branchId, query } = await branchScope();
+  const [coupons] = await Promise.all([
+    api<Coupon[]>('GET', `/v1/admin/coupons${query}`),
   ]);
   const branchName = new Map(branches.map(b => [b.id, b.name]));
   return (
@@ -85,7 +86,7 @@ export default async function CouponsPage() {
               <label><input type="checkbox" name="channels" value="PDV" defaultChecked /> Caixa</label>
             </fieldset>
             <div className="field"><label htmlFor="cp-branch">Loja</label>
-              <select id="cp-branch" name="branchId"><option value="">Todas as lojas</option>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
+              <select key={branchId} id="cp-branch" name="branchId" defaultValue={branchId}><option value="">Todas as lojas</option>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
             <div className="field"><label htmlFor="cp-start">Início (horário de Brasília, opcional)</label>
               <input id="cp-start" name="startsAt" type="datetime-local" /></div>
             <div className="field"><label htmlFor="cp-end">Fim (horário de Brasília, opcional)</label>

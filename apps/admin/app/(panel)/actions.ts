@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { unstable_rethrow } from 'next/navigation';
 import type { ActionResult } from '@/components/ActionForm';
 import { api, ApiError, apiPutJpeg, describe } from '@/lib/api';
+import { setBranchPreference } from '@/lib/session';
 import { toWindows, type Period } from '@/lib/hours';
 import { ALLERGENS, NUTRIENTS, WEEKDAYS, parseClock, parseMoney, parseNutrient, parsePercentBp } from '@/lib/format';
 
@@ -12,6 +13,12 @@ import { ALLERGENS, NUTRIENTS, WEEKDAYS, parseClock, parseMoney, parseNutrient, 
  * decided by the API from the session. There is deliberately no action that sets a payment status.
  */
 const s = (d: FormData, k: string) => String(d.get(k) ?? '').trim();
+
+/** Top bar store. Every page re-checks it against the stores the API returns, so an unknown id means "all". */
+export async function selectBranch(id: string): Promise<void> {
+  await setBranchPreference(/^[0-9a-f-]{36}$/.test(String(id)) ? id : '');
+  revalidatePath('/', 'layout');
+}
 
 async function run(path: string, fn: () => Promise<string | ActionResult>): Promise<ActionResult> {
   try {

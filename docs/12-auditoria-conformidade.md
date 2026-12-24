@@ -73,9 +73,9 @@ problemas), painel 2/2, fundação 11/11, contracts 7/7, payment-adapters 5/5, p
 
 ## Divergências do design system (docs/05-frontend.md)
 
-- **Manager:** 13 itens de menu no mesmo nível, sem grupos; sem barra superior, seletor de loja ou caminho da página; no celular o menu fica
-  aberto no topo, em vez de recolhido.
-- **Visão geral:** sem ticket médio, período, gráfico de vendas, divisão por meio de pagamento e alerta de estoque baixo.
+- **Manager:** menu em grupos, barra superior, seletor de loja e gaveta no celular entregues em 2026-12-24 (ADR 0032). Faltam busca e
+  alertas na barra superior.
+- **Visão geral:** sem período, gráfico de vendas, divisão por meio de pagamento e alerta de estoque baixo.
 - **Listas:** sem busca por período, loja ou canal em Pedidos; sem paginação; pedido sem página de detalhe.
 - **Confirmações:** usam a janela padrão do navegador, sem mostrar valor e consequência em diálogo próprio.
 - **Kiosk:** mostra selos técnicos ("ONLINE", "PERIFÉRICOS PENDENTES") ao consumidor; não usa o fundo próprio do Kiosk; sem tema da loja,

@@ -455,7 +455,7 @@ export class CatalogService {
 
   // ---------- promotions (PRICE-002, KUI-007) ----------
   /** Not ended, or ended/cancelled in the last 30 days (history for the panel). */
-  async listPromotions(p: TenantAdmin) {
+  async listPromotions(p: TenantAdmin, branchId?: string) {
     return this.db.tx(this.ctx(p), async c => {
       const rows = (await c.query(
         `SELECT pp.*, bp.amount_minor AS regular_minor,
@@ -468,8 +468,8 @@ export class CatalogService {
                 AND EXTRACT(HOUR FROM l.lt) * 60 + EXTRACT(MINUTE FROM l.lt) < pw.end_minute)) AS in_hours
          FROM price_promotions pp
          LEFT JOIN branch_prices bp ON bp.tenant_id = pp.tenant_id AND bp.branch_id = pp.branch_id AND bp.variant_id = pp.variant_id
-         WHERE COALESCE(pp.cancelled_at, pp.ends_at) > now() - interval '30 days'
-         ORDER BY pp.starts_at DESC LIMIT 500`)).rows;
+         WHERE COALESCE(pp.cancelled_at, pp.ends_at) > now() - interval '30 days' AND ($1::uuid IS NULL OR pp.branch_id = $1)
+         ORDER BY pp.starts_at DESC LIMIT 500`, [branchId ?? null])).rows;
       const hours = await promotionHours(c, rows.map(r => r.id));
       return rows.map(r => promotionView(r, hours.get(r.id) ?? []));
     });
@@ -694,14 +694,15 @@ export class CatalogService {
   }
 
   // ---------- scheduled regular-price changes (PRICE-002) ----------
-  async listPriceChanges(p: TenantAdmin) {
+  async listPriceChanges(p: TenantAdmin, branchId?: string) {
     return this.db.tx(this.ctx(p), async c => {
       await applyDuePriceChanges(c, this.audit);
       return (await c.query(
         `SELECT pc.*, bp.amount_minor AS current_minor FROM price_changes pc
          LEFT JOIN branch_prices bp ON bp.tenant_id = pc.tenant_id AND bp.branch_id = pc.branch_id AND bp.variant_id = pc.variant_id
-         WHERE (pc.applied_at IS NULL AND pc.cancelled_at IS NULL) OR COALESCE(pc.applied_at, pc.cancelled_at) > now() - interval '30 days'
-         ORDER BY pc.effective_at DESC LIMIT 500`)).rows.map(priceChangeView);
+         WHERE ((pc.applied_at IS NULL AND pc.cancelled_at IS NULL) OR COALESCE(pc.applied_at, pc.cancelled_at) > now() - interval '30 days')
+           AND ($1::uuid IS NULL OR pc.branch_id = $1)
+         ORDER BY pc.effective_at DESC LIMIT 500`, [branchId ?? null])).rows.map(priceChangeView);
     });
   }
 

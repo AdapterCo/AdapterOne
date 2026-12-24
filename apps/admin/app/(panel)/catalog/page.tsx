@@ -1,17 +1,18 @@
 import Link from 'next/link';
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { api } from '@/lib/api';
+import { branchScope } from '@/lib/branch';
 import { money } from '@/lib/format';
 import { adjustStock, createCategory, createProduct, setPrice, toggleFeatured, toggleProduct, updateCategory } from '../actions';
 
-export default async function CatalogPage({ searchParams }: { searchParams: Promise<{ branch?: string }> }) {
-  const [branches, categories, products] = await Promise.all([
-    api<any[]>('GET', '/v1/admin/branches'),
+export default async function CatalogPage() {
+  const { branches, branchId } = await branchScope();
+  const [categories, products] = await Promise.all([
     api<any[]>('GET', '/v1/admin/categories'),
     api<any[]>('GET', '/v1/admin/products'),
   ]);
-  const { branch } = await searchParams;
-  const b = branches.find(x => x.id === branch) ?? branches[0];
+  // Price and stock always belong to one store: with "all stores" selected, the first one is shown and named.
+  const b = branches.find(x => x.id === branchId) ?? branches[0];
   const catName = new Map(categories.map(c => [c.id, c.name]));
   const hidden = new Set(categories.filter(c => !c.active).map(c => c.id));
   return (
@@ -23,19 +24,12 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
           <p>Preço e estoque são por loja. O dispositivo recebe um catálogo assinado; o servidor sempre recalcula o preço.</p>
         </div>
         {b && <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-          <Link href={`/catalog/import?branch=${b.id}`}>Importar planilha</Link>
+          <Link href={"/catalog/import"}>Importar planilha</Link>
           {/* Plain link: a file download, never prefetched. */}
           <a href={`/catalog/export?branch=${b.id}`} download>Exportar CSV</a>
         </div>}
-        {branches.length > 1 && (
-          <form method="get" className="inline">
-            <div className="field"><label htmlFor="branch">Loja</label>
-              <select id="branch" name="branch" defaultValue={b?.id}>{branches.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-            </div>
-            <button type="submit" className="secondary">Ver</button>
-          </form>
-        )}
       </div>
+      {b && branches.length > 1 && <p className="note" style={{ marginBottom: 16 }}>Preço e estoque da loja <b>{b.name}</b>.{!branchId && ' Para ver ou alterar os de outra, escolha a loja no topo da página.'}</p>}
       {!b && <p className="note">Crie uma loja antes de definir preços e estoque.</p>}
       <div className="card table-scroll">
         <table>

@@ -1,36 +1,24 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { GROUPS, locate } from '@/lib/nav.mjs';
 
-const ITEMS = [
-  ['/', 'Visão geral'],
-  ['/orders', 'Pedidos'],
-  ['/incidents', 'Incidentes'],
-  ['/catalog', 'Catálogo'],
-  ['/coupons', 'Cupons'],
-  ['/promotions', 'Promoções'],
-  ['/price-changes', 'Preços agendados'],
-  ['/devices', 'Dispositivos'],
-  ['/shifts', 'Turnos'],
-  ['/operators', 'Operadores'],
-  ['/branches', 'Empresa e lojas'],
-  ['/team', 'Equipe'],
-  ['/audit', 'Auditoria'],
-] as const;
-
-/** Hiding "Equipe" is only convenience; the API is what refuses other roles. */
 export function Nav({ role }: { role: string }) {
-  const path = usePathname();
+  const here = locate(usePathname());
   return (
     <nav className="nav" aria-label="Principal">
-      {ITEMS.filter(([href]) => href !== '/team' || role === 'OWNER').map(([href, label]) => {
-        const active = href === '/' ? path === '/' : path.startsWith(href);
-        return (
-          <Link key={href} href={href} aria-current={active ? 'page' : undefined}>
-            <span className="dot" />{label}
-          </Link>
-        );
-      })}
+      {GROUPS.map((g, n) => (
+        <div key={g.title}>
+          <h2 className="nav-title" id={`nav-${n}`}>{g.title}</h2>
+          <ul aria-labelledby={`nav-${n}`}>
+            {g.items.filter(i => !i.owner || role === 'OWNER').map(i => (
+              <li key={i.href}>
+                <Link href={i.href} aria-current={here?.item.href === i.href ? (here.exact ? 'page' : 'true') : undefined}><span className="dot" />{i.label}</Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </nav>
   );
 }

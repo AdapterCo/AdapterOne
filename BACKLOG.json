@@ -1327,6 +1327,9 @@
           "status": "EM_IMPLEMENTACAO",
           "note": "Lojas e terminais; sem estabelecimentos de pagamento",
           "evidence": [
+            "apps/api/test/branch-filter.test.ts",
+            "docs/adr/0032-seletor-de-loja.md",
+            "PROGRESSO-ADAPTER-ONE.md",
             "docs/12-auditoria-conformidade.md"
           ]
         }

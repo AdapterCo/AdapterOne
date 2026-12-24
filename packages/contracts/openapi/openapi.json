@@ -7569,6 +7569,18 @@
             "admin": []
           }
         ],
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Only this store."
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -7649,6 +7661,18 @@
         "security": [
           {
             "admin": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Only this store."
           }
         ],
         "responses": {
@@ -8114,6 +8138,18 @@
             "admin": []
           }
         ],
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Only this store."
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -8277,6 +8313,18 @@
         "security": [
           {
             "admin": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Only this store."
           }
         ],
         "responses": {
@@ -10142,6 +10190,18 @@
             "admin": []
           }
         ],
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Only this store."
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK"
@@ -11009,6 +11069,18 @@
             "admin": []
           }
         ],
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Only this store."
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK"
@@ -11509,6 +11581,18 @@
             "admin": []
           }
         ],
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Only this store."
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -11684,6 +11768,18 @@
             "admin": []
           }
         ],
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Only this store."
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK"
@@ -11853,6 +11949,18 @@
         "security": [
           {
             "admin": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Only this store."
           }
         ],
         "responses": {
