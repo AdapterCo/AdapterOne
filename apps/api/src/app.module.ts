@@ -20,7 +20,7 @@ import { ShiftService } from './devices/shift.service.js';
 import { HealthController } from './health.controller.js';
 import { JobsService } from './jobs.service.js';
 import { SuspendedSalesService } from './orders/suspended-sales.service.js';
-import { OrdersController, SuspendedSalesController } from './orders/orders.controller.js';
+import { OperatorSalesController, OrdersController, SuspendedSalesController } from './orders/orders.controller.js';
 import { OrdersService } from './orders/orders.service.js';
 import { PaymentsService } from './payments/payments.service.js';
 
@@ -29,7 +29,7 @@ export class AppModule {
   static register(cfg: Config, db: Db, provider: PaymentProvider): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, AdminAuthController, AdminController, DevicesController, OrdersController, SuspendedSalesController],
+      controllers: [HealthController, AdminAuthController, AdminController, DevicesController, OrdersController, SuspendedSalesController, OperatorSalesController],
       providers: [
         { provide: CONFIG, useValue: cfg },
         { provide: Db, useValue: db },

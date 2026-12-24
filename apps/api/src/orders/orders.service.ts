@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { QuoteRequest } from '@adapter/contracts';
+import type { OperatorSalesQuery, QuoteRequest } from '@adapter/contracts';
 import { AuditService, type Actor } from '../audit/audit.service.js';
 import { applyDuePriceChanges } from '../catalog/price-changes.js';
 import type { DevicePrincipal, TenantAdmin } from '../auth/principal.js';
@@ -13,6 +13,8 @@ export const OPEN_ORDER_SQL = `(status IN ('AWAITING_PAYMENT','PAYMENT_PENDING',
 const MAX_TOTAL_MINOR = 100_000_000;
 const MAX_LINE_QTY = 99;
 const RESERVATION_MINUTES = 15;
+const SALES_HISTORY_DAYS = 30;
+const SALES_PAGE = 100;
 
 interface PricedLine {
   variantId: string; sku: string; name: string; quantity: number; unitPriceMinor: number; subtotalMinor: number; note: string | null;
@@ -426,17 +428,59 @@ export class OrdersService {
     });
   }
 
-  /** Kiosk: only the open sale to recover after restart. PDV: recent sales of this terminal. */
+  /** The open sale to recover after a restart. PDV: also the operator's own recent sales on this terminal (POS-012). */
   async listForDevice(p: DevicePrincipal, operatorToken: unknown) {
     return this.db.tx({ tenantId: p.tenantId }, async c => {
-      await this.devices.resolveOperator(c, p, operatorToken);
+      const operatorId = await this.devices.resolveOperator(c, p, operatorToken);
       const sql = p.mode === 'KIOSK'
         ? `SELECT * FROM orders WHERE device_id = $1 AND ${OPEN_ORDER_SQL} ORDER BY created_at DESC LIMIT 1`
-        : 'SELECT * FROM orders WHERE device_id = $1 ORDER BY created_at DESC LIMIT 50';
-      const rows = (await c.query(sql, [p.deviceId])).rows;
+        : `SELECT * FROM orders WHERE device_id = $1 AND (operator_id = $2 OR ${OPEN_ORDER_SQL}) ORDER BY created_at DESC LIMIT 50`;
+      const rows = (await c.query(sql, operatorId ? [p.deviceId, operatorId] : [p.deviceId])).rows;
       const out = [];
       for (const o of rows) out.push(await this.view(c, o));
       return out;
+    });
+  }
+
+  /**
+   * POS-012: sales the signed-in operator made on any POS of this branch, by business day. Other operators' sales are only
+   * visible in One Manager (OWNER, MANAGER, SUPERVISOR). Reading needs no open shift.
+   */
+  async operatorSales(p: DevicePrincipal, q: OperatorSalesQuery, operatorToken: unknown) {
+    if (p.mode !== 'PDV') throw new AppError('FORBIDDEN', 403, 'Only available on POS devices');
+    return this.db.tx({ tenantId: p.tenantId }, async c => {
+      const operatorId = await this.devices.resolveOperator(c, p, operatorToken);
+      const d = (await c.query(
+        `SELECT to_char(t, 'YYYY-MM-DD') AS today, to_char(t - $2::int, 'YYYY-MM-DD') AS oldest
+         FROM (SELECT (now() AT TIME ZONE timezone)::date AS t FROM branches WHERE id = $1) x`, [p.branchId, SALES_HISTORY_DAYS])).rows[0];
+      const day = q.date ?? (d.today as string);
+      if (day > d.today || day < d.oldest) throw new AppError('VALIDATION_FAILED', 400, `Date must be between ${d.oldest} and ${d.today}`);
+      const rows = (await c.query(
+        `SELECT o.id, o.service_number, o.status, o.total_minor, o.created_at, d.name AS device_name,
+                (SELECT sum(i.quantity)::int FROM order_items i WHERE i.order_id = o.id) AS units
+         FROM orders o JOIN devices d ON d.tenant_id = o.tenant_id AND d.id = o.device_id
+         WHERE o.operator_id = $1 AND o.branch_id = $2 AND o.business_date = $3 AND ($4::int IS NULL OR o.service_number = $4)
+         ORDER BY o.created_at DESC LIMIT ${SALES_PAGE + 1}`, [operatorId, p.branchId, day, q.number ?? null])).rows;
+      return {
+        businessDate: day, today: d.today as string, oldest: d.oldest as string, hasMore: rows.length > SALES_PAGE,
+        sales: rows.slice(0, SALES_PAGE).map(o => ({
+          id: o.id as string, serviceNumber: o.service_number as number, status: o.status as string, totalMinor: o.total_minor as number,
+          units: (o.units ?? 0) as number, deviceName: o.device_name as string, createdAt: (o.created_at as Date).toISOString(),
+        })),
+      };
+    });
+  }
+
+  async operatorSale(p: DevicePrincipal, id: string, operatorToken: unknown) {
+    if (p.mode !== 'PDV') throw new AppError('FORBIDDEN', 403, 'Only available on POS devices');
+    return this.db.tx({ tenantId: p.tenantId }, async c => {
+      const operatorId = await this.devices.resolveOperator(c, p, operatorToken);
+      const o = (await c.query(
+        `SELECT * FROM orders WHERE id = $1 AND operator_id = $2 AND branch_id = $3
+           AND business_date >= (SELECT (now() AT TIME ZONE timezone)::date - $4::int FROM branches WHERE id = $3)`,
+        [id, operatorId, p.branchId, SALES_HISTORY_DAYS])).rows[0];
+      if (!o) throw notFound();
+      return this.view(c, o);
     });
   }
 

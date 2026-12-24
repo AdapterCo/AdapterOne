@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
-import { OrderCreateRequest, PaymentIntentRequest, QuoteRequest, SuspendSaleRequest } from '@adapter/contracts';
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { OperatorSalesQuery, OrderCreateRequest, PaymentIntentRequest, QuoteRequest, SuspendSaleRequest } from '@adapter/contracts';
 import type { FastifyRequest } from 'fastify';
 import { DeviceGuard } from '../auth/guards.js';
 import { Principal, type DevicePrincipal } from '../auth/principal.js';
@@ -71,5 +71,22 @@ export class SuspendedSalesController {
   @Post(':id/discard') @HttpCode(200)
   discard(@Principal() p: DevicePrincipal, @Param('id') id: string, @Req() req: FastifyRequest) {
     return this.sales.close(p, uuidParam(id), 'DISCARDED', idempotencyKey(req.headers), req.headers['x-operator-token'], String(req.id));
+  }
+}
+
+/** POS-012: the operator's own sales. */
+@Controller('v1/device/sales')
+@UseGuards(DeviceGuard)
+export class OperatorSalesController {
+  constructor(private readonly orders: OrdersService) {}
+
+  @Get()
+  list(@Principal() p: DevicePrincipal, @Query() q: unknown, @Headers('x-operator-token') op: unknown) {
+    return this.orders.operatorSales(p, parse(OperatorSalesQuery, { ...(q as object) }), op);
+  }
+
+  @Get(':id')
+  get(@Principal() p: DevicePrincipal, @Param('id') id: string, @Headers('x-operator-token') op: unknown) {
+    return this.orders.operatorSale(p, uuidParam(id), op);
   }
 }

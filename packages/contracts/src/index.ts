@@ -527,6 +527,19 @@ export const Order = z.object({
   items: z.array(OrderItem), payments: z.array(Payment), acknowledged: z.boolean(),
   createdAt: IsoDateTime, updatedAt: IsoDateTime,
 });
+/** POS-012: the signed-in operator's own sales in the branch, one business day at a time (today and the 30 days before). */
+export const OperatorSalesQuery = z.strictObject({
+  date: z.iso.date().optional(),
+  number: z.string().regex(/^[1-9]\d{0,8}$/).transform(Number).optional(),
+});
+export const OperatorSale = z.object({
+  id: Uuid, serviceNumber: z.int(), status: OrderStatus, totalMinor: MoneyMinor, units: z.int(), deviceName: z.string(), createdAt: IsoDateTime,
+});
+export const OperatorSales = z.object({
+  businessDate: z.string(), today: z.string(), oldest: z.string(), sales: z.array(OperatorSale).max(100),
+  /** There are more sales that day: search by number. */
+  hasMore: z.boolean(),
+});
 export const SimulationScenario = z.enum([
   'approved', 'declined', 'unknown', 'unknown_then_approved', 'unknown_then_declined', 'timeout',
 ]);
@@ -601,5 +614,6 @@ export type MembershipRole = z.infer<typeof MembershipRole>;
 export type SimulationScenario = z.infer<typeof SimulationScenario>;
 export type AuditEvent = z.infer<typeof AuditEvent>;
 export type ApiError = z.infer<typeof ApiError>;
+export type OperatorSalesQuery = z.infer<typeof OperatorSalesQuery>;
 export type SuspendSaleRequest = z.infer<typeof SuspendSaleRequest>;
 export type ErrorCode = z.infer<typeof ErrorCode>;

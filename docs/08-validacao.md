@@ -525,3 +525,22 @@ venda. A correção é coberta por teste de widget; não foi refeita à mão no 
 
 **Não validado:** dois caixas físicos ao mesmo tempo (coberto só por teste automático), PDV em Android, build release e VPS.
 POS-008 continua `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Minhas vendas e atalhos de teclado no caixa — POS-012, POS-013 (2026-12-23)
+
+**Implementado:** `GET /v1/device/sales` (`date`, `number`) e `GET /v1/device/sales/:id`; índice na migration
+`0021_operator_sales_index.sql`; janela "Minhas vendas" com detalhe; atalhos F1, F2, F3, F4, F6, F7 e F9. No caixa,
+`GET /v1/orders` não lista mais pedidos encerrados de outros operadores. Decisões na ADR 0024.
+
+**Testes executados:** API 103/103 (3 novos: só as próprias vendas em dois caixas, totem recusado, busca por número, venda
+de outro operador e de outra empresa, limite de 30 dias, parâmetros inválidos, recuperação de pedido aberto deixado por outro
+operador). Fundação 11/11; contracts 6/6; payment-adapters 5/5; peripheral-adapters 4/4; simulador 3/3. Terminal:
+`flutter analyze` sem issues e `flutter test` 28/28 (4 novos).
+
+**E2E (app Windows, build debug, ambiente local, teclado real):** F7 listou o pedido nº 4 e abriu o detalhe; F1 e F2
+funcionaram; F9 sem turno não fez nada; com turno, F9 três vezes seguidas abriu uma única janela e criou um só pedido (nº 5);
+F9 e Esc na tela de pagamento foram ignorados. O pedido nº 5 foi cancelado e apareceu como "Cancelada". F4 e F6 suspenderam e
+listaram a venda. O duplo clique em "Descartar", pendente da entrega POS-008, foi refeito à mão e não descartou a venda.
+
+**Não validado:** F3 no app (coberto por teste de widget), navegação entre dias e busca por número no app (idem), leitor de
+código de barras físico, PDV em Android, build release e VPS. POS-012 e POS-013 continuam `PENDENTE_VALIDACAO_COMERCIAL`.

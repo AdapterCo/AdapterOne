@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app_state.dart';
 import '../core/cart.dart';
@@ -12,6 +13,7 @@ import '../theme.dart';
 import 'checkout.dart';
 import 'order_dialogs.dart';
 import 'product_info_dialog.dart';
+import 'sales_history.dart';
 import 'suspended_dialogs.dart';
 import 'widgets.dart';
 
@@ -37,6 +39,7 @@ class _SaleScreenState extends State<SaleScreen> {
   final _barcode = TextEditingController();
   final _barcodeFocus = FocusNode();
   final _search = TextEditingController();
+  final _searchFocus = FocusNode();
   String? _categoryId;
 
   /// Virtual categories (KUI-007); real category ids are UUIDs, so these cannot collide.
@@ -57,16 +60,61 @@ class _SaleScreenState extends State<SaleScreen> {
   void initState() {
     super.initState();
     _attract = !pdv;
+    HardwareKeyboard.instance.addHandler(_onKey);
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _searchFocus.dispose();
     _cartChanged.dispose();
     _idle?.cancel();
     _barcode.dispose();
     _barcodeFocus.dispose();
     _search.dispose();
     super.dispose();
+  }
+
+  bool get _canCharge => !cart.isEmpty && !s.offline && (!pdv || s.shift != null);
+  bool get _canSuspend => pdv && s.shift != null && !cart.isEmpty && !s.offline;
+
+  /// POS-013: shortcuts of the POS sale screen. They do what a visible, enabled button does, and nothing while a dialog
+  /// or the checkout is on top: no key ever approves a payment or dismisses an error there.
+  bool _onKey(KeyEvent e) {
+    if (e is! KeyDownEvent || !pdv || !mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return false;
+    final k = HardwareKeyboard.instance;
+    if (k.isControlPressed || k.isAltPressed || k.isMetaPressed || k.isShiftPressed) return false;
+    final VoidCallback? action;
+    switch (e.logicalKey) {
+      case LogicalKeyboardKey.f1:
+        action = _showShortcuts;
+      case LogicalKeyboardKey.f2:
+        action = _searchFocus.requestFocus;
+      case LogicalKeyboardKey.f3:
+        action = _barcodeFocus.requestFocus;
+      case LogicalKeyboardKey.f4:
+        action = _canSuspend ? _suspend : null;
+      case LogicalKeyboardKey.f6:
+        action = s.shift != null && !s.offline ? _resume : null;
+      case LogicalKeyboardKey.f7:
+        action = s.offline ? null : _history;
+      case LogicalKeyboardKey.f9:
+        action = _canCharge ? _checkout : null;
+      default:
+        return false;
+    }
+    action?.call();
+    return true;
+  }
+
+  Future<void> _showShortcuts() async {
+    await showDialog<void>(context: context, builder: (_) => const ShortcutsDialog());
+    if (mounted) _barcodeFocus.requestFocus();
+  }
+
+  Future<void> _history() async {
+    await showDialog<void>(context: context, builder: (_) => SalesHistoryDialog(api: s.api));
+    if (mounted) _barcodeFocus.requestFocus();
   }
 
   /// Kiosk: abandoned carts are cleared after 90 s without interaction.
@@ -343,13 +391,15 @@ class _SaleScreenState extends State<SaleScreen> {
             TextButton.icon(onPressed: _shiftBusy ? null : () => _changeShift(open: false), icon: const Icon(Icons.stop, color: Brand.cream50), label: const Text('Fechar turno', style: TextStyle(color: Brand.cream50))),
           if (s.shift != null) ...[
             TextButton.icon(
-              onPressed: cart.isEmpty || s.offline ? null : _suspend,
+              onPressed: _canSuspend ? _suspend : null,
               icon: const Icon(Icons.pause_circle_outline),
               label: const Text('Suspender venda'),
               style: _headerButton,
             ),
             TextButton.icon(onPressed: s.offline ? null : _resume, icon: const Icon(Icons.history), label: const Text('Vendas suspensas'), style: _headerButton),
           ],
+          TextButton.icon(onPressed: s.offline ? null : _history, icon: const Icon(Icons.receipt_long_outlined), label: const Text('Minhas vendas'), style: _headerButton),
+          IconButton(tooltip: 'Atalhos do teclado (F1)', onPressed: _showShortcuts, icon: const Icon(Icons.keyboard_outlined, color: Brand.cream100)),
           IconButton(
             tooltip: 'Encerrar sessão do operador',
             onPressed: s.operatorSignOut,
@@ -386,6 +436,7 @@ class _SaleScreenState extends State<SaleScreen> {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
         child: TextField(
           controller: _search,
+          focusNode: _searchFocus,
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: pdv ? 'Buscar produto, SKU ou código' : 'Buscar produtos', suffixIcon: _search.text.isEmpty ? null : IconButton(tooltip: 'Limpar busca', onPressed: () => setState(_search.clear), icon: const Icon(Icons.clear))),
           onChanged: (_) => setState(() {}),
@@ -590,15 +641,14 @@ class _SaleScreenState extends State<SaleScreen> {
         if (_toast != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_toast!, style: const TextStyle(color: Brand.danger))),
         _couponRow(),
         Row(children: [
-          const Text('Total estimado', style: TextStyle(color: Brand.ink600)),
-          const Spacer(),
+          const Expanded(child: Text('Total estimado', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Brand.ink600))),
           Text(formatBrl(_cartTotal), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
         ]),
         const SizedBox(height: 12),
         FilledButton(
-          onPressed: cart.isEmpty || s.offline || (pdv && s.shift == null) ? null : _checkout,
+          onPressed: _canCharge ? _checkout : null,
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(64)),
-          child: Text(pdv ? 'Cobrar' : 'Finalizar pedido'),
+          child: Text(pdv ? 'Cobrar (F9)' : 'Finalizar pedido'),
         ),
         if (!cart.isEmpty) TextButton(onPressed: () => setState(cart.clear), child: const Text('Limpar')),
       ]);
@@ -638,7 +688,7 @@ class _SaleScreenState extends State<SaleScreen> {
             onPressed: cart.isEmpty || s.offline ? null : _couponDialog,
             icon: Icon(cart.couponCode == null ? Icons.local_offer_outlined : Icons.local_offer, color: cart.couponCode == null ? null : Brand.positiveInk),
           ),
-          FilledButton(onPressed: cart.isEmpty || s.offline || (pdv && s.shift == null) ? null : _checkout, child: Text(pdv ? 'Cobrar' : 'Finalizar')),
+          FilledButton(onPressed: _canCharge ? _checkout : null, child: Text(pdv ? 'Cobrar' : 'Finalizar')),
         ]),
       );
 }
@@ -740,5 +790,35 @@ class _CouponDialogState extends State<_CouponDialog> {
           TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(), child: const Text('Cancelar')),
           FilledButton(onPressed: _busy ? null : _apply, child: Text(_busy ? 'Verificando…' : 'Aplicar')),
         ],
+      );
+}
+
+/// POS-013: the list shown by F1.
+class ShortcutsDialog extends StatelessWidget {
+  const ShortcutsDialog({super.key});
+  static const _keys = [
+    ('F1', 'Mostrar estes atalhos'),
+    ('F2', 'Buscar produto'),
+    ('F3', 'Voltar ao leitor de código de barras'),
+    ('F4', 'Suspender venda'),
+    ('F6', 'Vendas suspensas'),
+    ('F7', 'Minhas vendas'),
+    ('F9', 'Cobrar'),
+  ];
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Atalhos do teclado'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final (key, what) in _keys)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(width: 48, child: Text(key, style: const TextStyle(fontWeight: FontWeight.w800))),
+                SizedBox(width: 280, child: Text(what)),
+              ]),
+            ),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Fechar'))],
       );
 }
