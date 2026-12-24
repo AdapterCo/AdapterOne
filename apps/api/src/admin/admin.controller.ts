@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Req, StreamableFile, UseGuards } from '@nestjs/common';
 import {
-  BranchCreateRequest, BranchHoursRequest, CatalogImportRequest, CategoryUpsert, CouponCreateRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
+  BranchCreateRequest, BranchHoursRequest, CatalogImportRequest, CategoryUpdateRequest, CategoryUpsert, VariantCreateRequest, VariantUpdateRequest, CouponCreateRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
   ModifierCreateRequest, ModifierGroupCreateRequest, MultibuyOfferCreateRequest, QuantityDiscountCreateRequest, PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import type { FastifyRequest } from 'fastify';
@@ -139,6 +139,21 @@ export class AdminController {
   @Post('categories') @Roles('OWNER', 'MANAGER')
   createCategory(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
     return this.catalog.createCategory(p, parse(CategoryUpsert, b), String(r.id));
+  }
+
+  @Patch('categories/:id') @Roles('OWNER', 'MANAGER')
+  updateCategory(@Principal() p: TenantAdmin, @Param('id') id: string, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.catalog.updateCategory(p, uuidParam(id), parse(CategoryUpdateRequest, b), String(r.id));
+  }
+
+  @Post('products/:id/variants') @Roles('OWNER', 'MANAGER')
+  createVariant(@Principal() p: TenantAdmin, @Param('id') id: string, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.catalog.createVariant(p, uuidParam(id), parse(VariantCreateRequest, b), String(r.id));
+  }
+
+  @Patch('variants/:id') @Roles('OWNER', 'MANAGER')
+  updateVariant(@Principal() p: TenantAdmin, @Param('id') id: string, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.catalog.updateVariant(p, uuidParam(id), parse(VariantUpdateRequest, b), String(r.id));
   }
 
   // ---------- batch import/export (CAT-004) ----------

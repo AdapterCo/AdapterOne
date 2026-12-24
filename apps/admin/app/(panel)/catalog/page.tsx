@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { api } from '@/lib/api';
 import { money } from '@/lib/format';
-import { adjustStock, createCategory, createProduct, setPrice, toggleFeatured, toggleProduct } from '../actions';
+import { adjustStock, createCategory, createProduct, setPrice, toggleFeatured, toggleProduct, updateCategory } from '../actions';
 
 export default async function CatalogPage({ searchParams }: { searchParams: Promise<{ branch?: string }> }) {
   const [branches, categories, products] = await Promise.all([
@@ -13,6 +13,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
   const { branch } = await searchParams;
   const b = branches.find(x => x.id === branch) ?? branches[0];
   const catName = new Map(categories.map(c => [c.id, c.name]));
+  const hidden = new Set(categories.filter(c => !c.active).map(c => c.id));
   return (
     <>
       <div className="page-head">
@@ -44,12 +45,12 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
               const price = v.prices.find((x: any) => x.branchId === b?.id)?.amountMinor;
               const st = v.stock.find((x: any) => x.branchId === b?.id);
               return (
-                <tr key={v.id} style={p.active ? undefined : { opacity: 0.55 }}>
+                <tr key={v.id} style={p.active && v.active ? undefined : { opacity: 0.55 }}>
                   <td>
-                    <Link href={`/catalog/${p.id}`}><b>{p.name}</b></Link>{p.featured && <span title="Em destaque nos terminais"> ★</span>}
+                    <Link href={`/catalog/${p.id}`}><b>{p.name}</b></Link>{p.variants.length > 1 && ` · ${v.name}`}{!v.active && <span className="muted"> (variação desativada)</span>}{p.featured && <span title="Em destaque nos terminais"> ★</span>}
                     <div className="muted" style={{ fontSize: 12.5 }}>
                       {p.kind === 'COMBO' && <span className="badge" style={{ marginRight: 6 }}>Combo</span>}
-                      {catName.get(p.categoryId)}
+                      {catName.get(p.categoryId)}{hidden.has(p.categoryId) && ' (categoria desativada)'}
                       {(p.allergens.length > 0 || p.mayContain.length > 0) && ' · alergênicos declarados'}
                       {!p.image && ' · sem foto'}
                       {p.nutrition && ' · tabela nutricional'}
@@ -63,14 +64,14 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                   <td>
                     {b && <ActionForm action={setPrice}>
                       <input type="hidden" name="branchId" value={b.id} /><input type="hidden" name="variantId" value={v.id} />
-                      <input name="amount" aria-label={`Novo preço de ${p.name}`} placeholder={price ? (price / 100).toFixed(2).replace('.', ',') : '0,00'} inputMode="decimal" style={{ width: 90 }} required />
+                      <input name="amount" aria-label={`Novo preço de ${p.variants.length > 1 ? `${p.name} · ${v.name}` : p.name}`} placeholder={price ? (price / 100).toFixed(2).replace('.', ',') : '0,00'} inputMode="decimal" style={{ width: 90 }} required />
                       <Submit className="secondary">Salvar</Submit>
                     </ActionForm>}
                   </td>
                   <td>
                     {b && p.kind !== 'COMBO' && <ActionForm action={adjustStock}>
                       <input type="hidden" name="branchId" value={b.id} /><input type="hidden" name="variantId" value={v.id} />
-                      <input name="delta" aria-label={`Ajuste de estoque de ${p.name}`} placeholder="+10 / -2" inputMode="numeric" style={{ width: 80 }} required />
+                      <input name="delta" aria-label={`Ajuste de estoque de ${p.variants.length > 1 ? `${p.name} · ${v.name}` : p.name}`} placeholder="+10 / -2" inputMode="numeric" style={{ width: 80 }} required />
                       <input name="reason" aria-label="Motivo" placeholder="Motivo" style={{ width: 120 }} maxLength={120} />
                       <Submit className="secondary">Ajustar</Submit>
                     </ActionForm>}
@@ -123,7 +124,23 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
             <div className="field"><label htmlFor="nc-order">Ordem</label><input id="nc-order" name="sortOrder" type="number" min={0} max={10000} defaultValue={0} style={{ width: 90 }} /></div>
             <Submit>Criar</Submit>
           </ActionForm>
-          <p className="muted" style={{ fontSize: 13, marginTop: 12 }}>Categorias: {categories.map(c => c.name).join(', ') || '—'}</p>
+          <h3 style={{ marginTop: 18 }}>Categorias</h3>
+          <p className="muted" style={{ fontSize: 13 }}>Aparecem nos terminais pela ordem, da menor para a maior. Desativar esconde todos os produtos da categoria, sem apagar nada.</p>
+          {categories.map(c => (
+            <div key={c.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 8, opacity: c.active ? 1 : 0.6 }}>
+              <ActionForm action={updateCategory}>
+                <input type="hidden" name="id" value={c.id} />
+                <input name="name" aria-label={`Nome da categoria ${c.name}`} defaultValue={c.name} required minLength={2} maxLength={60} style={{ width: 150 }} />
+                <input name="sortOrder" aria-label={`Ordem da categoria ${c.name}`} type="number" min={0} max={10000} defaultValue={c.sortOrder} style={{ width: 80 }} />
+                <Submit className="secondary">Salvar</Submit>
+              </ActionForm>
+              <ActionForm action={updateCategory} confirm={c.active ? `Desativar "${c.name}"? Os produtos dela deixam de ser vendidos.` : undefined}>
+                <input type="hidden" name="id" value={c.id} /><input type="hidden" name="active" value={String(!c.active)} />
+                <Submit className={c.active ? 'danger' : 'secondary'}>{c.active ? 'Desativar' : 'Ativar'}</Submit>
+              </ActionForm>
+            </div>
+          ))}
+          {categories.length === 0 && <p className="empty">Nenhuma categoria.</p>}
         </div>
       </div>
     </>

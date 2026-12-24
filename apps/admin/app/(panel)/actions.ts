@@ -97,6 +97,48 @@ export async function createProduct(_: ActionResult | null, d: FormData) {
   });
 }
 
+const taken = (what: string) => (e: unknown) => {
+  if (e instanceof ApiError && e.code === 'CONFLICT') {
+    return { ok: false, message: /at most/.test(e.message) ? 'Este produto já tem o máximo de 30 variações.' : `${what} já está em uso.` };
+  }
+  throw e;
+};
+
+/** CAT-002/010: rename and reorder, or activate/deactivate when the form sends `active`. */
+export async function updateCategory(_: ActionResult | null, d: FormData) {
+  const active = s(d, 'active');
+  return run('/catalog', () => api('PATCH', `/v1/admin/categories/${encodeURIComponent(s(d, 'id'))}`,
+    active ? { active: active === 'true' } : { name: s(d, 'name'), sortOrder: Number(s(d, 'sortOrder') || 0) })
+    .then(() => 'Categoria atualizada.', taken('Este nome de categoria')));
+}
+
+/** CAT-001: name, description and category of one product. */
+export async function updateProductDetails(_: ActionResult | null, d: FormData) {
+  const id = s(d, 'id');
+  return run(`/catalog/${id}`, async () => {
+    await api('PATCH', `/v1/admin/products/${encodeURIComponent(id)}`, {
+      expectedVersion: Number(s(d, 'version')), name: s(d, 'name'), description: s(d, 'description'), categoryId: s(d, 'categoryId'),
+    });
+    return 'Dados salvos. Os terminais recebem no próximo catálogo; pedidos já feitos não mudam.';
+  });
+}
+
+/** CAT-007 */
+export async function createVariant(_: ActionResult | null, d: FormData) {
+  const id = s(d, 'productId');
+  return run(`/catalog/${id}`, () => api('POST', `/v1/admin/products/${encodeURIComponent(id)}/variants`,
+    { sku: s(d, 'sku').toUpperCase(), barcode: s(d, 'barcode') || null, name: s(d, 'name') })
+    .then(() => 'Variação criada. Ela só é vendida depois de ter preço (e estoque) na loja, no Catálogo.', taken('Este SKU ou código de barras')));
+}
+
+/** CAT-003/010: name and barcode, or activate/deactivate when the form sends `active`. */
+export async function updateVariant(_: ActionResult | null, d: FormData) {
+  const active = s(d, 'active');
+  return run(`/catalog/${s(d, 'productId')}`, () => api('PATCH', `/v1/admin/variants/${encodeURIComponent(s(d, 'id'))}`,
+    active ? { active: active === 'true' } : { name: s(d, 'name'), barcode: s(d, 'barcode') || null })
+    .then(() => 'Variação atualizada.', taken('Este código de barras')));
+}
+
 /** KSEL-007/008: replaces the declared allergens and nutrition table of one product. */
 export async function updateProductInfo(_: ActionResult | null, d: FormData) {
   const id = s(d, 'id');

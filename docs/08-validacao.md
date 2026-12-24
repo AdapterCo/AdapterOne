@@ -585,3 +585,22 @@ loja de novo sempre aberta, voltou ao início.
 
 **Não validado:** a tolerância de 10 minutos e a mudança no minuto exato no app (cobertas por testes automáticos), Android,
 build release e VPS. MORG-002 continua `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Edição do catálogo — CAT-001/003/007/010 e categorias do CAT-002 (2026-12-24)
+
+**Implementado:** `PATCH /v1/admin/categories/:id`, `POST /v1/admin/products/:id/variants`, `PATCH /v1/admin/variants/:id`; "Dados do
+produto" e "Variações" na página do produto; lista editável de categorias no Catálogo. Sem migration. Decisões na ADR 0027.
+
+**Testes executados:** API 115/115 (5 novos: papéis e isolamento, SKU fixo e duplicado, categoria desativada recusada na venda,
+variação sem preço fora do terminal, pedido antigo preservado e pago, versão desatualizada, auditoria, limite de 30 com criação
+simultânea). Painel 2/2; terminal 37/37; fundação 11/11; contracts 6/6; payment-adapters 5/5; peripheral-adapters 4/4;
+simulador 3/3. Typecheck e build do painel sem erros.
+
+**E2E (painel local):** no Refrigerante, a variação foi renomeada; uma nova com SKU repetido foi recusada, mantendo o que foi
+digitado, e aceita depois da correção; recebeu preço no Catálogo. Categoria e descrição do produto foram trocadas e conferidas.
+Nome de categoria repetido foi recusado; desativar e reativar Bebidas marcou e desmarcou os produtos dela.
+
+**Corrigido junto:** a página do Catálogo rolava inteira para o lado em telas de 1024 px; agora só a tabela rola.
+
+**Não validado:** a exibição no app nesta entrega (o app não mudou e já mostrava "produto · variação") e a VPS. Os itens
+continuam `PENDENTE_VALIDACAO_COMERCIAL`.

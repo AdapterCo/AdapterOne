@@ -4,7 +4,7 @@ import { ActionForm, Submit } from '@/components/ActionForm';
 import { ProductPhoto } from '@/components/ProductPhoto';
 import { api } from '@/lib/api';
 import { ALLERGENS, NUTRIENTS, WEEKDAYS, clock, decigrams, money, percent } from '@/lib/format';
-import { createModifier, createModifierGroup, createMultibuyOffer, createQuantityDiscount, disableMultibuyOffer, disableQuantityDiscount, setModifierActive, updateProductAvailability, updateProductInfo } from '../../actions';
+import { createModifier, createModifierGroup, createMultibuyOffer, createQuantityDiscount, createVariant, disableMultibuyOffer, disableQuantityDiscount, setModifierActive, updateProductAvailability, updateProductDetails, updateProductInfo, updateVariant } from '../../actions';
 
 const groupRule = (min: number, max: number) =>
   min === 1 && max === 1 ? 'escolha única obrigatória' : min === 0 ? `opcional, até ${max}` : min === max ? `escolha ${min}` : `escolha de ${min} a ${max}`;
@@ -15,7 +15,8 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
   const products = await api<any[]>('GET', '/v1/admin/products');
   const p = products.find(x => x.id === id);
   if (!p) notFound();
-  const [branches, modifiers, tiers, offers] = await Promise.all([
+  const [categories, branches, modifiers, tiers, offers] = await Promise.all([
+    api<any[]>('GET', '/v1/admin/categories'),
     api<any[]>('GET', '/v1/admin/branches'),
     api<any[]>('GET', `/v1/admin/products/${encodeURIComponent(id)}/modifiers`),
     api<any[]>('GET', `/v1/admin/products/${encodeURIComponent(id)}/quantity-discounts`),
@@ -49,6 +50,60 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
             o que ficar em branco é exibido como “não informado”. A responsabilidade pelo conteúdo é do estabelecimento.
           </p>
         </div>
+      </div>
+      <div className="card" style={{ marginBottom: 16 }}>
+        <h2>Dados do produto</h2>
+        <ActionForm action={updateProductDetails}>
+          <input type="hidden" name="id" value={p.id} /><input type="hidden" name="version" value={p.version} />
+          <div className="field"><label htmlFor="pd-name">Nome</label><input id="pd-name" name="name" defaultValue={p.name} required minLength={2} maxLength={80} /></div>
+          <div className="field"><label htmlFor="pd-cat">Categoria</label>
+            <select key={p.categoryId} id="pd-cat" name="categoryId" defaultValue={p.categoryId}>
+              {categories.map(c => <option key={c.id} value={c.id}>{c.name}{c.active ? '' : ' (desativada)'}</option>)}
+            </select></div>
+          <div className="field" style={{ flex: '1 1 260px' }}><label htmlFor="pd-desc">Descrição</label><input id="pd-desc" name="description" defaultValue={p.description} maxLength={400} /></div>
+          <Submit>Salvar dados</Submit>
+        </ActionForm>
+      </div>
+      <div className="card" style={{ marginBottom: 16 }}>
+        <h2>Variações</h2>
+        <p className="muted" style={{ fontSize: 13 }}>
+          Tamanhos, sabores ou cores, cada um com SKU, preço e estoque próprios. Com mais de uma, o terminal mostra “{p.name} · nome da variação”.
+          O SKU não muda, porque identifica o item nas planilhas. Preço e estoque ficam no <Link href="/catalog">Catálogo</Link>.
+        </p>
+        {p.variants.map((v: any) => (
+          <div key={v.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap', marginTop: 10, opacity: v.active ? 1 : 0.6 }}>
+            <ActionForm action={updateVariant}>
+              <input type="hidden" name="id" value={v.id} /><input type="hidden" name="productId" value={p.id} />
+              <div className="field"><label htmlFor={'va-n-' + v.id}>Nome (SKU <code>{v.sku}</code>)</label>
+                <input id={'va-n-' + v.id} name="name" defaultValue={v.name} required maxLength={80} /></div>
+              <div className="field"><label htmlFor={'va-b-' + v.id}>Código de barras</label>
+                <input id={'va-b-' + v.id} name="barcode" defaultValue={v.barcode ?? ''} pattern="\d{8,14}" title="8 a 14 números" inputMode="numeric" /></div>
+              <Submit className="secondary">Salvar variação</Submit>
+            </ActionForm>
+            {(p.variants.length > 1 || !v.active) && (
+              <ActionForm action={updateVariant}>
+                <input type="hidden" name="id" value={v.id} /><input type="hidden" name="productId" value={p.id} />
+                <input type="hidden" name="active" value={String(!v.active)} />
+                <Submit className={v.active ? 'danger' : 'secondary'}>{v.active ? 'Desativar' : 'Ativar'}</Submit>
+              </ActionForm>
+            )}
+          </div>
+        ))}
+        {p.variants.length < 30 && (
+          <>
+            <h3 style={{ marginTop: 18 }}>Nova variação</h3>
+            {p.variants.length === 1 && p.variants[0].name === p.name && (
+              <p className="note">A variação atual tem o nome do produto. Antes de criar outra, dê a ela um nome próprio, como “Pequeno” ou “Lata 350 ml”.</p>
+            )}
+            <ActionForm action={createVariant}>
+              <input type="hidden" name="productId" value={p.id} />
+              <div className="field"><label htmlFor="nv-name">Nome</label><input id="nv-name" name="name" required maxLength={80} placeholder="Ex.: Grande" /></div>
+              <div className="field"><label htmlFor="nv-sku">SKU</label><input id="nv-sku" name="sku" required pattern="[A-Za-z0-9._\-]{2,40}" /></div>
+              <div className="field"><label htmlFor="nv-bar">Código de barras (opcional)</label><input id="nv-bar" name="barcode" pattern="\d{8,14}" title="8 a 14 números" inputMode="numeric" /></div>
+              <Submit>Criar variação</Submit>
+            </ActionForm>
+          </>
+        )}
       </div>
       <ProductPhoto id={p.id} name={p.name} sha256={p.image?.sha256 ?? null} />
       <div className="card" style={{ marginBottom: 16 }}>

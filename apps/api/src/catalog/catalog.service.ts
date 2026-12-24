@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type {
   AvailabilityWindow, Nutrition,
-  BranchCreateRequest, CategoryUpsert, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
+  BranchCreateRequest, CategoryUpdateRequest, CategoryUpsert, VariantCreateRequest, VariantUpdateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import { AuditService } from '../audit/audit.service.js';
 import type { DevicePrincipal, TenantAdmin } from '../auth/principal.js';
@@ -86,6 +86,8 @@ const branchView = (b: Record<string, any>, hours: AvailabilityWindow[] = []) =>
   id: b.id as string, name: b.name as string, code: b.code as string, timezone: b.timezone as string, status: b.status as string,
   createdAt: iso(b.created_at), hours,
 });
+const MAX_VARIANTS = 30;
+const changed = <T extends object>(old: Record<string, unknown>, now: T) => Object.entries(now).filter(([k, v]) => old[k] !== v).map(([k]) => k);
 const hoursText = (ws: AvailabilityWindow[]) => ws.map(w => `${w.weekday} ${w.startMinute}-${w.endMinute}`).join(';');
 
 const promotionView = (r: Record<string, any>, hours: AvailabilityWindow[] = []) => {
@@ -260,6 +262,70 @@ export class CatalogService {
     });
   }
 
+  async updateCategory(p: TenantAdmin, id: string, b: CategoryUpdateRequest, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      const old = (await c.query('SELECT name, sort_order, active FROM categories WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      if (!old) throw notFound();
+      const now = { name: b.name ?? old.name as string, sortOrder: b.sortOrder ?? old.sort_order as number, active: b.active ?? old.active as boolean };
+      const fields = changed({ name: old.name, sortOrder: old.sort_order, active: old.active }, now);
+      if (fields.length) {
+        try {
+          await c.query('UPDATE categories SET name = $2, sort_order = $3, active = $4 WHERE id = $1', [id, now.name, now.sortOrder, now.active]);
+        } catch (e) {
+          if (isUniqueViolation(e)) throw new AppError('CONFLICT', 409, 'Category already exists');
+          throw e;
+        }
+        await this.bump(c);
+        await this.audit.record(c, p.tenantId, this.actor(p), 'CATEGORY_UPDATED', 'category', id, cid,
+          { name: now.name, fields: fields.join(','), status: now.active ? 'ACTIVE' : 'INACTIVE' });
+      }
+      return { id, ...now };
+    });
+  }
+
+  async createVariant(p: TenantAdmin, productId: string, b: VariantCreateRequest, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      if (!(await c.query('SELECT 1 FROM products WHERE id = $1 FOR UPDATE', [productId])).rowCount) throw notFound();
+      if ((await c.query('SELECT count(*)::int AS n FROM variants WHERE product_id = $1', [productId])).rows[0].n >= MAX_VARIANTS) {
+        throw new AppError('CONFLICT', 409, `A product has at most ${MAX_VARIANTS} variants`);
+      }
+      try {
+        const id = (await c.query('INSERT INTO variants(tenant_id, product_id, sku, barcode, name) VALUES ($1,$2,$3,$4,$5) RETURNING id',
+          [p.tenantId, productId, b.sku, b.barcode, b.name])).rows[0].id as string;
+        await this.bump(c);
+        await this.audit.record(c, p.tenantId, this.actor(p), 'VARIANT_CREATED', 'variant', id, cid, { name: b.name });
+        return { id, ...b, active: true };
+      } catch (e) {
+        if (isUniqueViolation(e)) throw new AppError('CONFLICT', 409, 'SKU or barcode already exists');
+        throw e;
+      }
+    });
+  }
+
+  async updateVariant(p: TenantAdmin, id: string, b: VariantUpdateRequest, cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      const old = (await c.query('SELECT sku, name, barcode, active FROM variants WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      if (!old) throw notFound();
+      const now = {
+        name: b.name ?? old.name as string, active: b.active ?? old.active as boolean,
+        barcode: b.barcode === undefined ? old.barcode as string | null : b.barcode,
+      };
+      const fields = changed(old, now);
+      if (fields.length) {
+        try {
+          await c.query('UPDATE variants SET name = $2, barcode = $3, active = $4 WHERE id = $1', [id, now.name, now.barcode, now.active]);
+        } catch (e) {
+          if (isUniqueViolation(e)) throw new AppError('CONFLICT', 409, 'SKU or barcode already exists');
+          throw e;
+        }
+        await this.bump(c);
+        await this.audit.record(c, p.tenantId, this.actor(p), 'VARIANT_UPDATED', 'variant', id, cid,
+          { name: now.name, fields: fields.join(','), status: now.active ? 'ACTIVE' : 'INACTIVE' });
+      }
+      return { id, sku: old.sku as string, ...now };
+    });
+  }
+
   async listProducts(p: TenantAdmin) {
     return this.db.tx(this.ctx(p), async c => {
       await applyDuePriceChanges(c, this.audit);
@@ -320,6 +386,8 @@ export class CatalogService {
       if (b.nutrition !== undefined) nutritionValues(b.nutrition).forEach((v, i) => set(NUTRITION_COLUMNS[i]!, v));
       if (b.channels !== undefined) set('channels', b.channels);
       if (b.featured !== undefined) set('featured', b.featured);
+      // Locked: the old name decides whether the single variant follows the new one.
+      const old = (await c.query('SELECT name FROM products WHERE id = $1 FOR UPDATE', [id])).rows[0];
       let r;
       try {
         r = (await c.query(
@@ -336,11 +404,19 @@ export class CatalogService {
         if ((await c.query('SELECT 1 FROM products WHERE id = $1', [id])).rowCount) throw new AppError('VERSION_CONFLICT', 409);
         throw notFound();
       }
+      if (b.name !== undefined && b.name !== old.name) {
+        // A product without variations has one variant that carries its name.
+        await c.query(
+          'UPDATE variants SET name = $2 WHERE product_id = $1 AND name = $3 AND (SELECT count(*) FROM variants WHERE product_id = $1) = 1', [id, b.name, old.name]);
+      }
       if (b.availability !== undefined) await replaceWindows(c, p.tenantId, id, b.availability);
       await this.bump(c);
+      const basics = (['name', 'description', 'categoryId', 'active'] as const).filter(k => b[k] !== undefined);
       const infoChanged = (['allergens', 'mayContain', 'nutrition'] as const).filter(k => b[k] !== undefined);
       await this.audit.record(c, p.tenantId, this.actor(p), 'PRODUCT_UPDATED', 'product', id, cid, {
-        version: r.version, ...(infoChanged.length ? { consumerInfoChanged: infoChanged } : {}),
+        version: r.version, ...(basics.length ? { fields: basics.join(',') } : {}), ...(b.name !== undefined ? { name: b.name } : {}),
+        ...(b.active !== undefined ? { status: b.active ? 'ACTIVE' : 'INACTIVE' } : {}),
+        ...(infoChanged.length ? { consumerInfoChanged: infoChanged } : {}),
         ...(b.channels !== undefined ? { channels: b.channels } : {}),
         ...(b.featured !== undefined ? { featured: b.featured } : {}),
         ...(b.availability !== undefined ? { availability: b.availability } : {}),

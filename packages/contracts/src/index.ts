@@ -269,6 +269,26 @@ export const VariantUpsert = z.strictObject({
   name: z.string().trim().min(1).max(80),
   active: z.boolean().default(true),
 });
+const someField = (b: object) => Object.values(b).some(v => v !== undefined);
+/** CAT-002/010: an inactive category hides its products from terminals and orders; nothing is deleted. */
+export const CategoryUpdateRequest = z.strictObject({
+  name: z.string().trim().min(2).max(60).optional(),
+  sortOrder: z.int().min(0).max(10000).optional(),
+  active: z.boolean().optional(),
+}).refine(someField, 'Nothing to change');
+/** CAT-007: one more size, flavour or colour of a product, sold with its own SKU, price and stock. */
+export const VariantCreateRequest = z.strictObject({
+  sku: z.string().regex(/^[A-Z0-9._-]{2,40}$/),
+  barcode: z.string().regex(/^\d{8,14}$/).nullable().default(null),
+  name: z.string().trim().min(1).max(80),
+});
+/** The SKU is fixed: it identifies the item in spreadsheets and in past orders. */
+export const VariantUpdateRequest = z.strictObject({
+  name: z.string().trim().min(1).max(80).optional(),
+  /** null removes the barcode; absent keeps it. */
+  barcode: z.string().regex(/^\d{8,14}$/).nullable().optional(),
+  active: z.boolean().optional(),
+}).refine(someField, 'Nothing to change');
 /** KSEL-008: declared allergens. Closed list; the establishment declares, the system never infers. */
 export const Allergen = z.enum([
   'GLUTEN', 'LACTOSE', 'WHEAT', 'RYE', 'BARLEY', 'OATS', 'CRUSTACEANS', 'EGGS', 'FISH', 'PEANUTS', 'SOY', 'MILK',
@@ -601,6 +621,9 @@ export type DeviceHeartbeatRequest = z.infer<typeof DeviceHeartbeatRequest>;
 export type OperatorCreateRequest = z.infer<typeof OperatorCreateRequest>;
 export type OperatorSession = z.infer<typeof OperatorSession>;
 export type CategoryUpsert = z.infer<typeof CategoryUpsert>;
+export type CategoryUpdateRequest = z.infer<typeof CategoryUpdateRequest>;
+export type VariantCreateRequest = z.infer<typeof VariantCreateRequest>;
+export type VariantUpdateRequest = z.infer<typeof VariantUpdateRequest>;
 export type ProductCreateRequest = z.infer<typeof ProductCreateRequest>;
 export type ProductKind = z.infer<typeof ProductKind>;
 export type ProductUpdateRequest = z.infer<typeof ProductUpdateRequest>;
