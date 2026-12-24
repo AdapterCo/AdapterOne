@@ -31,7 +31,8 @@
         "SHIFT_REQUIRED",
         "COUPON_INVALID",
         "PASSWORD_CHANGE_REQUIRED",
-        "DEVICE_MAINTENANCE"
+        "DEVICE_MAINTENANCE",
+        "STORE_CLOSED"
       ]
     },
     "message": {

@@ -8,6 +8,7 @@ import 'core/api.dart';
 import 'core/catalog.dart';
 import 'core/device_store.dart';
 import 'core/product_images.dart';
+import 'core/store_state.dart';
 
 enum Phase { booting, enrollment, operatorSignIn, ready, revoked }
 
@@ -21,6 +22,7 @@ class DeviceConfig {
         simulation = j['simulation'] as bool,
         catalogPublicKey = j['catalogPublicKey'] as String,
         maintenance = j['maintenance'] == true,
+        store = StoreState.fromJson(j['store']),
         peripherals = [for (final p in (j['peripherals'] as List? ?? const [])) Map<String, dynamic>.from(p as Map)];
   final String deviceId;
   final String tenantName;
@@ -30,6 +32,7 @@ class DeviceConfig {
   final bool simulation;
   final String catalogPublicKey;
   final bool maintenance;
+  final StoreState store;
   final List<Map<String, dynamic>> peripherals;
   bool get isPdv => mode == 'PDV';
 }
@@ -58,6 +61,9 @@ class AppState extends ChangeNotifier {
 
   /// DEV-008: a manager blocked new sales on this device. The server enforces it; this only drives the screens.
   bool maintenance = false;
+
+  /// MORG-002: opening hours as computed by the server; only kiosks are limited by them.
+  StoreState storeState = const StoreState(open: true);
   String? notice;
   Timer? _timer;
   DeviceCredentials? _creds;
@@ -114,6 +120,7 @@ class AppState extends ChangeNotifier {
     }
     config = cfg;
     maintenance = cfg.maintenance;
+    storeState = cfg.store;
     await refreshCatalog();
     _startTimers();
     _go(cfg.isPdv && api.operatorToken == null ? Phase.operatorSignIn : Phase.ready);
@@ -214,6 +221,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setStore(StoreState now) {
+    if (storeState == now) return;
+    storeState = now;
+    notifyListeners();
+  }
+
   void setMaintenance(bool on) {
     if (maintenance == on) return;
     maintenance = on;
@@ -243,6 +256,7 @@ class AppState extends ChangeNotifier {
         'pendingLocalEvents': 0,
       });
       setMaintenance(beat is Map && beat['maintenance'] == true);
+      setStore(StoreState.fromJson(beat is Map ? beat['store'] : null));
       if (config?.isPdv == true && api.operatorToken != null) {
         try {
           final latest = await api.get('/v1/device/shift') as Map<String, dynamic>?;

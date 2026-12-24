@@ -57,7 +57,8 @@
               "SHIFT_REQUIRED",
               "COUPON_INVALID",
               "PASSWORD_CHANGE_REQUIRED",
-              "DEVICE_MAINTENANCE"
+              "DEVICE_MAINTENANCE",
+              "STORE_CLOSED"
             ]
           },
           "message": {
@@ -400,6 +401,35 @@
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "hours": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "weekday": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 6
+                },
+                "startMinute": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1439
+                },
+                "endMinute": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1440
+                }
+              },
+              "required": [
+                "weekday",
+                "startMinute",
+                "endMinute"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -408,7 +438,8 @@
           "code",
           "timezone",
           "status",
-          "createdAt"
+          "createdAt",
+          "hours"
         ]
       },
       "EnrollmentCodeCreateRequest": {
@@ -601,6 +632,50 @@
           "maintenance": {
             "type": "boolean"
           },
+          "store": {
+            "type": "object",
+            "properties": {
+              "open": {
+                "type": "boolean"
+              },
+              "nextOpening": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "daysAhead": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 7
+                      },
+                      "weekday": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 6
+                      },
+                      "startMinute": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1439
+                      }
+                    },
+                    "required": [
+                      "daysAhead",
+                      "weekday",
+                      "startMinute"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "open",
+              "nextOpening"
+            ]
+          },
           "serverTime": {
             "type": "string",
             "format": "date-time",
@@ -616,6 +691,7 @@
           "simulation",
           "catalogPublicKey",
           "maintenance",
+          "store",
           "serverTime"
         ]
       },
@@ -2445,6 +2521,89 @@
           "bestSellers"
         ]
       },
+      "BranchHoursRequest": {
+        "type": "object",
+        "properties": {
+          "hours": {
+            "maxItems": 28,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "weekday": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 6
+                },
+                "startMinute": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1439
+                },
+                "endMinute": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1440
+                }
+              },
+              "required": [
+                "weekday",
+                "startMinute",
+                "endMinute"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "hours"
+        ],
+        "additionalProperties": false
+      },
+      "StoreState": {
+        "type": "object",
+        "properties": {
+          "open": {
+            "type": "boolean"
+          },
+          "nextOpening": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "daysAhead": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 7
+                  },
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  },
+                  "startMinute": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1439
+                  }
+                },
+                "required": [
+                  "daysAhead",
+                  "weekday",
+                  "startMinute"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "open",
+          "nextOpening"
+        ]
+      },
       "DeviceMaintenanceRequest": {
         "type": "object",
         "properties": {
@@ -2471,12 +2630,57 @@
           },
           "maintenance": {
             "type": "boolean"
+          },
+          "store": {
+            "type": "object",
+            "properties": {
+              "open": {
+                "type": "boolean"
+              },
+              "nextOpening": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "daysAhead": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 7
+                      },
+                      "weekday": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 6
+                      },
+                      "startMinute": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1439
+                      }
+                    },
+                    "required": [
+                      "daysAhead",
+                      "weekday",
+                      "startMinute"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "open",
+              "nextOpening"
+            ]
           }
         },
         "required": [
           "ok",
           "serverTime",
-          "maintenance"
+          "maintenance",
+          "store"
         ]
       },
       "OperatorSale": {
@@ -5647,6 +5851,109 @@
         },
         "responses": {
           "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Branch"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found (also returned for objects of another tenant)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/branches/{id}/hours": {
+      "put": {
+        "summary": "Replace the opening hours (OWNER/MANAGER); outside them kiosks start no sale",
+        "security": [
+          {
+            "admin": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchHoursRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
             "description": "OK",
             "content": {
               "application/json": {

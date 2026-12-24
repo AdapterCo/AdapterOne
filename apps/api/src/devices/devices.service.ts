@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  DeviceEnrollRequest, DeviceHeartbeatRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest,
+  AvailabilityWindow, StoreState, DeviceEnrollRequest, DeviceHeartbeatRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest,
 } from '@adapter/contracts';
 import type { PaymentProvider } from '@adapter/payment-adapters';
 import { PinPadPending, PrinterPending, ScannerPending } from '@adapter/peripheral-adapters';
@@ -10,6 +10,7 @@ import { CatalogSigner } from '../catalog/catalog-signer.js';
 import type { Config } from '../config.js';
 import { enrollmentCode, hmac, randomToken, sha256 } from '../common/crypto.js';
 import { AppError, notFound } from '../common/errors.js';
+import { acceptsOrders, isOpen, nextOpening } from '../common/opening-hours.js';
 import { RateLimiter } from '../common/rate-limit.js';
 import { CONFIG, PAYMENT_PROVIDER } from '../common/tokens.js';
 import { Db, isUniqueViolation, type Client } from '../db/db.js';
@@ -92,10 +93,33 @@ export class DevicesService {
     });
   }
 
-  /** DEV-008: called where a sale begins, never where an existing order is paid, cancelled or finished. */
+  /** MORG-002: opening hours of the device's branch and its local weekday and minute now. */
+  private async storeHours(c: Client, branchId: string) {
+    const t = (await c.query(
+      `SELECT extract(dow FROM t)::int AS weekday, (extract(hour FROM t) * 60 + extract(minute FROM t))::int AS minute
+       FROM (SELECT now() AT TIME ZONE timezone AS t FROM branches WHERE id = $1) x`, [branchId])).rows[0] as { weekday: number; minute: number };
+    const hours = (await c.query(
+      'SELECT weekday, start_minute AS "startMinute", end_minute AS "endMinute" FROM branch_hours WHERE branch_id = $1', [branchId])).rows as AvailabilityWindow[];
+    return { hours, ...t };
+  }
+
+  private async storeState(c: Client, branchId: string): Promise<StoreState> {
+    const { hours, weekday, minute } = await this.storeHours(c, branchId);
+    const open = isOpen(hours, weekday, minute);
+    return { open, nextOpening: open ? null : nextOpening(hours, weekday, minute) };
+  }
+
+  /**
+   * Called where a sale begins, never where an existing order is paid, cancelled or finished.
+   * DEV-008: maintenance stops any device. MORG-002: opening hours stop only kiosks; at the POS an operator decides.
+   */
   async requireInService(c: Client, p: DevicePrincipal) {
     if ((await c.query('SELECT 1 FROM devices WHERE id = $1 AND maintenance_since IS NOT NULL', [p.deviceId])).rowCount) {
       throw new AppError('DEVICE_MAINTENANCE', 409, 'This device is under maintenance');
+    }
+    if (p.mode === 'KIOSK') {
+      const { hours, weekday, minute } = await this.storeHours(c, p.branchId);
+      if (!acceptsOrders(hours, weekday, minute)) throw new AppError('STORE_CLOSED', 409, 'The store is closed');
     }
   }
 
@@ -207,16 +231,16 @@ export class DevicesService {
       return {
         deviceId: p.deviceId, tenantName: r.tenant_name, branchName: r.branch_name, mode: r.mode,
         paymentMethods: [...caps.methods], simulation: caps.simulated, catalogPublicKey: this.signer.publicKeyBase64,
-        catalogKeyId: this.signer.keyId, maintenance: r.maintenance as boolean, serverTime: new Date().toISOString(), peripherals,
+        catalogKeyId: this.signer.keyId, maintenance: r.maintenance as boolean, store: await this.storeState(c, p.branchId), serverTime: new Date().toISOString(), peripherals,
       };
     });
   }
 
   async heartbeat(p: DevicePrincipal, b: DeviceHeartbeatRequest) {
-    const r = await this.db.tx({ tenantId: p.tenantId }, c => c.query(
+    const { maintenance, store } = await this.db.tx({ tenantId: p.tenantId }, async c => ({ maintenance: (await c.query(
       'UPDATE devices SET last_seen_at = now(), app_version = $2, health = $3 WHERE id = $1 RETURNING maintenance_since IS NOT NULL AS maintenance',
-      [p.deviceId, b.appVersion, { pinpad: b.pinpad, printer: b.printer, scanner: b.scanner, connectivity: b.connectivity, pendingLocalEvents: b.pendingLocalEvents }]));
-    return { ok: true, serverTime: new Date().toISOString(), maintenance: r.rows[0].maintenance as boolean };
+      [p.deviceId, b.appVersion, { pinpad: b.pinpad, printer: b.printer, scanner: b.scanner, connectivity: b.connectivity, pendingLocalEvents: b.pendingLocalEvents }])).rows[0].maintenance as boolean, store: await this.storeState(c, p.branchId) }));
+    return { ok: true, serverTime: new Date().toISOString(), maintenance, store };
   }
 
   // ---------- operators (PDV) ----------

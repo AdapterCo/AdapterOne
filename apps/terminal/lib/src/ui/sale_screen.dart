@@ -12,6 +12,7 @@ import '../core/api.dart';
 import '../theme.dart';
 import 'checkout.dart';
 import 'order_dialogs.dart';
+import '../core/store_state.dart';
 import 'product_info_dialog.dart';
 import 'sales_history.dart';
 import 'suspended_dialogs.dart';
@@ -275,7 +276,7 @@ class _SaleScreenState extends State<SaleScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notice), duration: const Duration(seconds: 6)));
     }
     setState(() {
-      if (paid == true || (!pdv && s.maintenance)) {
+      if (paid == true || (!pdv && (s.maintenance || !s.storeState.open))) {
         _resetSale();
         _attract = !pdv;
       }
@@ -341,6 +342,8 @@ class _SaleScreenState extends State<SaleScreen> {
   Widget build(BuildContext context) {
     final catalog = s.catalog;
     if (!pdv && s.maintenance) return const MaintenanceScreen();
+    // MORG-002: whoever already has items may finish (the server gives 10 minutes); an abandoned cart is cleared by [_idle].
+    if (!pdv && !s.storeState.open && (_attract || cart.isEmpty)) return StoreClosedScreen(next: s.storeState.nextOpening);
     if (_attract) return _AttractScreen(state: s, onStart: () => setState(() { _attract = false; _touch(); }));
     final categories = [...?catalog?.categories]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
     // KUI-007: "Destaques" and "Mais pedidos" are virtual categories over the same catalog.
@@ -362,6 +365,7 @@ class _SaleScreenState extends State<SaleScreen> {
             final menu = Column(children: [
               _header(),
               if (s.offline) _banner('Sem conexão: vendas pausadas até o servidor responder.', Brand.danger),
+              if (!pdv && !s.storeState.open) _banner('A loja fechou. Finalize seu pedido agora.', Brand.danger),
               if (s.maintenance) _banner('Equipamento em manutenção: vendas novas bloqueadas. Você ainda pode suspender a venda e fechar o turno.', Brand.danger),
               if (pdv) _barcodeField(),
               _searchField(),
@@ -847,17 +851,38 @@ class MaintenanceScreen extends StatelessWidget {
   const MaintenanceScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => const Scaffold(
+  Widget build(BuildContext context) =>
+      const _OutOfService(icon: Icons.build_outlined, title: 'Em manutenção', message: 'Este terminal volta em breve. Procure um atendente, por favor.');
+}
+
+/// MORG-002: covers the kiosk outside the opening hours.
+class StoreClosedScreen extends StatelessWidget {
+  const StoreClosedScreen({super.key, this.next});
+  final NextOpening? next;
+
+  @override
+  Widget build(BuildContext context) =>
+      _OutOfService(icon: Icons.schedule, title: 'Estamos fechados', message: next == null ? 'Volte mais tarde.' : next!.label);
+}
+
+class _OutOfService extends StatelessWidget {
+  const _OutOfService({required this.icon, required this.title, required this.message});
+  final IconData icon;
+  final String title;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
         backgroundColor: Brand.forest900,
         body: Center(
           child: Padding(
-            padding: EdgeInsets.all(32),
+            padding: const EdgeInsets.all(32),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.build_outlined, size: 72, color: Brand.cream50),
-              SizedBox(height: 24),
-              Text('Em manutenção', textAlign: TextAlign.center, style: TextStyle(color: Brand.cream50, fontSize: 36, fontWeight: FontWeight.w800)),
-              SizedBox(height: 10),
-              Text('Este terminal volta em breve. Procure um atendente, por favor.', textAlign: TextAlign.center, style: TextStyle(color: Brand.forest100, fontSize: 20)),
+              Icon(icon, size: 72, color: Brand.cream50),
+              const SizedBox(height: 24),
+              Text(title, textAlign: TextAlign.center, style: const TextStyle(color: Brand.cream50, fontSize: 36, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Brand.forest100, fontSize: 20)),
             ]),
           ),
         ),

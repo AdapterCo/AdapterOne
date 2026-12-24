@@ -50,7 +50,7 @@ export const ErrorCode = z.enum([
   'PAYMENT_BLOCKED', 'PAYMENT_METHOD_UNAVAILABLE', 'CANNOT_CANCEL', 'MFA_REQUIRED',
   'INVALID_MFA_CODE', 'TOO_MANY_ATTEMPTS', 'RATE_LIMITED', 'PAYLOAD_TOO_LARGE',
   'UNSUPPORTED_MEDIA_TYPE', 'INTERNAL_ERROR', 'OPERATOR_REQUIRED', 'NOT_PAID', 'DEVICE_REVOKED',
-    'VERSION_CONFLICT', 'SHIFT_REQUIRED', 'COUPON_INVALID', 'PASSWORD_CHANGE_REQUIRED', 'DEVICE_MAINTENANCE',
+    'VERSION_CONFLICT', 'SHIFT_REQUIRED', 'COUPON_INVALID', 'PASSWORD_CHANGE_REQUIRED', 'DEVICE_MAINTENANCE', 'STORE_CLOSED',
 ]);
 export const ApiError = z.object({
   error: ErrorCode,
@@ -107,6 +107,20 @@ export const AdminMfaRotationConfirmRequest = z.strictObject({ code: z.string().
 export const SelectTenantRequest = z.strictObject({ tenantId: Uuid });
 
 // ---------- tenancy ----------
+/** CAT-011: weekly window in the branch's local time, [startMinute, endMinute). 0 = Sunday. */
+export const AvailabilityWindow = z.strictObject({
+  weekday: z.int().min(0).max(6),
+  startMinute: z.int().min(0).max(1439),
+  endMinute: z.int().min(1).max(1440),
+}).refine(w => w.endMinute > w.startMinute, 'endMinute must be after startMinute (split periods that cross midnight)');
+/** Empty = always available. Overlapping windows on the same day are refused. */
+export const AvailabilityList = z.array(AvailabilityWindow).max(28).superRefine((ws, ctx) => {
+  const sorted = [...ws].sort((a, b) => a.weekday - b.weekday || a.startMinute - b.startMinute);
+  for (let i = 1; i < sorted.length; i++) {
+    const [a, b] = [sorted[i - 1]!, sorted[i]!];
+    if (a.weekday === b.weekday && b.startMinute < a.endMinute) ctx.addIssue({ code: 'custom', message: `Overlapping windows on weekday ${a.weekday}` });
+  }
+}).transform(ws => [...ws].sort((a, b) => a.weekday - b.weekday || a.startMinute - b.startMinute));
 export const BranchCreateRequest = z.strictObject({
   name: z.string().trim().min(2).max(120),
   code: z.string().regex(/^[A-Z0-9-]{2,20}$/),
@@ -115,6 +129,15 @@ export const BranchCreateRequest = z.strictObject({
 export const Branch = z.object({
   id: Uuid, name: z.string(), code: z.string(), timezone: z.string(),
   status: z.enum(['ACTIVE', 'INACTIVE']), createdAt: IsoDateTime,
+  /** MORG-002: opening hours in the branch timezone; empty = always open. */
+  hours: z.array(AvailabilityWindow),
+});
+/** MORG-002: replaces the opening hours. Outside them kiosks start no sale; the POS, with an operator, is not limited. */
+export const BranchHoursRequest = z.strictObject({ hours: AvailabilityList });
+/** Computed by the server in the branch timezone, so a wrong device clock does not matter. */
+export const StoreState = z.object({
+  open: z.boolean(),
+  nextOpening: z.object({ daysAhead: z.int().min(0).max(7), weekday: z.int().min(0).max(6), startMinute: z.int().min(0).max(1439) }).nullable(),
 });
 
 // ---------- devices ----------
@@ -156,6 +179,7 @@ export const DeviceConfig = z.object({
   catalogPublicKey: z.string(),
   /** DEV-008: no new sales on this device until a manager ends it. */
   maintenance: z.boolean(),
+  store: StoreState,
   serverTime: IsoDateTime,
 });
 export const Device = z.object({
@@ -170,7 +194,7 @@ export const Device = z.object({
 export const DeviceMaintenanceRequest = z.strictObject({
   reason: z.string().trim().min(3).max(120).regex(/^[^\p{Cc}]+$/u).optional(),
 });
-export const DeviceHeartbeatResponse = z.object({ ok: z.literal(true), serverTime: IsoDateTime, maintenance: z.boolean() });
+export const DeviceHeartbeatResponse = z.object({ ok: z.literal(true), serverTime: IsoDateTime, maintenance: z.boolean(), store: StoreState });
 export const DeviceHeartbeatRequest = z.strictObject({
   appVersion: z.string().max(40),
   pinpad: z.enum(['READY', 'NOT_CONFIGURED', 'ERROR', 'UNKNOWN']),
@@ -264,20 +288,6 @@ export const Nutrition = z.strictObject({
   totalFatDg: Decigrams, saturatedFatDg: Decigrams, transFatDg: Decigrams, fiberDg: Decigrams,
   sodiumMg: z.int().min(0).max(99999).nullable().optional(),
 }).refine(n => Object.entries(n).some(([k, v]) => k !== 'portion' && v != null), 'Inform at least one nutrient');
-/** CAT-011: weekly window in the branch's local time, [startMinute, endMinute). 0 = Sunday. */
-export const AvailabilityWindow = z.strictObject({
-  weekday: z.int().min(0).max(6),
-  startMinute: z.int().min(0).max(1439),
-  endMinute: z.int().min(1).max(1440),
-}).refine(w => w.endMinute > w.startMinute, 'endMinute must be after startMinute (split periods that cross midnight)');
-/** Empty = always available. Overlapping windows on the same day are refused. */
-export const AvailabilityList = z.array(AvailabilityWindow).max(28).superRefine((ws, ctx) => {
-  const sorted = [...ws].sort((a, b) => a.weekday - b.weekday || a.startMinute - b.startMinute);
-  for (let i = 1; i < sorted.length; i++) {
-    const [a, b] = [sorted[i - 1]!, sorted[i]!];
-    if (a.weekday === b.weekday && b.startMinute < a.endMinute) ctx.addIssue({ code: 'custom', message: `Overlapping windows on weekday ${a.weekday}` });
-  }
-}).transform(ws => [...ws].sort((a, b) => a.weekday - b.weekday || a.startMinute - b.startMinute));
 const ChannelList = z.array(z.enum(['KIOSK', 'PDV'])).min(1).max(2).transform(a => [...new Set(a)].sort());
 
 const productInfoRefine = (b: { allergens?: string[]; mayContain?: string[] }, ctx: z.RefinementCtx) => {
@@ -575,6 +585,8 @@ export type AdminMfaRotationStartRequest = z.infer<typeof AdminMfaRotationStartR
 export type AdminMfaRotationStart = z.infer<typeof AdminMfaRotationStart>;
 export type AdminMfaRotationConfirmRequest = z.infer<typeof AdminMfaRotationConfirmRequest>;
 export type Branch = z.infer<typeof Branch>;
+export type BranchHoursRequest = z.infer<typeof BranchHoursRequest>;
+export type StoreState = z.infer<typeof StoreState>;
 export type BranchCreateRequest = z.infer<typeof BranchCreateRequest>;
 export type EnrollmentCodeCreateRequest = z.infer<typeof EnrollmentCodeCreateRequest>;
 export type EnrollmentCodeResponse = z.infer<typeof EnrollmentCodeResponse>;

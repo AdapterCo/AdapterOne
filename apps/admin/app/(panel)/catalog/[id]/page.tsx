@@ -65,7 +65,7 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
             <label><input type="checkbox" name="ch_KIOSK" defaultChecked={p.channels.includes('KIOSK')} /> Totem (autoatendimento)</label>
             <label><input type="checkbox" name="ch_PDV" defaultChecked={p.channels.includes('PDV')} /> Caixa (PDV)</label>
             <div className="field"><label htmlFor="av-mode">Horário</label>
-              <select id="av-mode" name="mode" defaultValue={p.availability.length ? 'RESTRICTED' : 'ALWAYS'}>
+              <select key={p.availability.length ? 'R' : 'A'} id="av-mode" name="mode" defaultValue={p.availability.length ? 'RESTRICTED' : 'ALWAYS'}>
                 <option value="ALWAYS">Sempre disponível</option>
                 <option value="RESTRICTED">Somente nos horários abaixo</option>
               </select>
@@ -104,7 +104,7 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
                   <tr key={code}>
                     <td><label htmlFor={`al_${code}`}>{label}</label></td>
                     <td>
-                      <select id={`al_${code}`} name={`al_${code}`} defaultValue={state(code)}>
+                      <select key={state(code)} id={`al_${code}`} name={`al_${code}`} defaultValue={state(code)}>
                         <option value="">Não declarado</option>
                         <option value="CONTAINS">Contém</option>
                         <option value="MAY_CONTAIN">Pode conter</option>

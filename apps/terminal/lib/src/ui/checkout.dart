@@ -8,6 +8,7 @@ import '../config.dart';
 import '../core/api.dart';
 import '../core/cart.dart';
 import '../core/money.dart';
+import '../core/store_state.dart';
 import '../theme.dart';
 import 'widgets.dart';
 
@@ -99,9 +100,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         return;
       }
       if (e.code == 'ACTIVE_ORDER_EXISTS') return _resumeOpenOrder();
-      if (e.code == 'DEVICE_MAINTENANCE') {
-        // Nothing was created: the sale screen explains it.
-        widget.state.setMaintenance(true);
+      if (e.code == 'DEVICE_MAINTENANCE' || e.code == 'STORE_CLOSED') {
+        // Nothing was created: the sale screen explains it. The next heartbeat brings the opening time.
+        if (e.code == 'STORE_CLOSED') {
+          widget.state.setStore(StoreState(open: false, nextOpening: widget.state.storeState.nextOpening));
+        } else {
+          widget.state.setMaintenance(true);
+        }
         if (mounted) Navigator.of(context).pop(false);
         return;
       }

@@ -1,7 +1,8 @@
 import { ActionForm, Submit } from '@/components/ActionForm';
 import { api } from '@/lib/api';
-import { when } from '@/lib/format';
-import { createBranch } from '../actions';
+import { WEEKDAYS, clock, when } from '@/lib/format';
+import { toPeriods } from '@/lib/hours';
+import { createBranch, updateBranchHours } from '../actions';
 
 export default async function BranchesPage() {
   const branches = await api<any[]>('GET', '/v1/admin/branches');
@@ -29,6 +30,49 @@ export default async function BranchesPage() {
           </tbody>
         </table>
       </div>
+      {branches.map(b => {
+        const days = toPeriods(b.hours);
+        return (
+          <details className="card" key={b.id}>
+            <summary><b>Horário de funcionamento — {b.name}</b> <span className="muted">{b.hours.length ? 'com horário definido' : 'sempre aberta'}</span></summary>
+            <p className="muted" style={{ fontSize: 13 }}>
+              Fora do horário, os totens desta loja não iniciam vendas. Quem já estava pedindo tem 10 minutos para finalizar. O caixa (PDV) não é limitado.
+              Horários no fuso {b.timezone}.
+            </p>
+            {days.some(p => p.length > 2) && <p className="note">Há mais de dois períodos em algum dia (definidos pela API); salvar aqui mantém só os dois primeiros.</p>}
+            <ActionForm action={updateBranchHours} className="">
+              <input type="hidden" name="id" value={b.id} />
+              <div className="field"><label htmlFor={`h-mode-${b.id}`}>Funcionamento</label>
+                <select key={b.hours.length ? 'R' : 'A'} id={`h-mode-${b.id}`} name="mode" defaultValue={b.hours.length ? 'RESTRICTED' : 'ALWAYS'}>
+                  <option value="ALWAYS">Sempre aberta</option>
+                  <option value="RESTRICTED">Somente nos horários abaixo</option>
+                </select>
+              </div>
+              <div className="table-scroll">
+                <table style={{ marginTop: 8 }}>
+                  <thead><tr><th>Dia</th><th>Das</th><th>Até</th><th>e das</th><th>Até</th></tr></thead>
+                  <tbody>
+                    {WEEKDAYS.map((label, day) => (
+                      <tr key={day}>
+                        <td>{label}</td>
+                        {[0, 1].flatMap(n => {
+                          const w = days[day]?.[n];
+                          return [
+                            <td key={`f${n}`}><input type="time" name={`from_${day}_${n}`} aria-label={`${label}, período ${n + 1}: início`} defaultValue={w ? clock(w.start) : ''} /></td>,
+                            <td key={`t${n}`}><input type="time" name={`to_${day}_${n}`} aria-label={`${label}, período ${n + 1}: fim`} defaultValue={w ? clock(w.end) : ''} /></td>,
+                          ];
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="muted" style={{ fontSize: 12.5 }}>Dia em branco = fechada. Se o fim for antes do início (18:00 até 02:00), o período continua no dia seguinte.</p>
+              <Submit>Salvar horário</Submit>
+            </ActionForm>
+          </details>
+        );
+      })}
       <div className="card">
         <h2>Nova loja</h2>
         <ActionForm action={createBranch}>

@@ -1,16 +1,36 @@
 'use client';
-import { useActionState, type ReactNode } from 'react';
+import { useActionState, useEffect, useRef, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
 
 export interface ActionResult { ok: boolean; message: string; secret?: string }
 type Action = (prev: ActionResult | null, data: FormData) => Promise<ActionResult>;
 
-/** Form bound to a Server Action; shows the result inline. `secret` is shown once (e.g. enrollment codes). */
+/**
+ * Form bound to a Server Action; shows the result inline. `secret` is shown once (e.g. enrollment codes).
+ * A <select> that edits a saved value needs key={savedValue}: on reset React would put back the option it was mounted
+ * with, and saving again would silently undo the change.
+ */
 export function ActionForm({ action, children, className = 'inline', confirm }: { action: Action; children: ReactNode; className?: string; confirm?: string }) {
-  const [state, formAction] = useActionState(action, null);
+  const form = useRef<HTMLFormElement>(null);
+  const refused = useRef(false);
+  const [state, formAction] = useActionState(async (prev: ActionResult | null, data: FormData) => {
+    refused.current = false;
+    const result = await action(prev, data);
+    refused.current = !result.ok;
+    return result;
+  }, null);
+  // React resets the form after every action; when it was refused, keep what was typed so it can be corrected.
+  // Native listener: React does not deliver its own events while it commits, which is when it resets.
+  useEffect(() => {
+    const el = form.current;
+    const keep = (e: Event) => { if (refused.current) e.preventDefault(); };
+    el?.addEventListener('reset', keep);
+    return () => el?.removeEventListener('reset', keep);
+  }, []);
   return (
     <div>
       <form
+        ref={form}
         action={formAction}
         className={className}
         onSubmit={e => { if (confirm && !window.confirm(confirm)) e.preventDefault(); }}

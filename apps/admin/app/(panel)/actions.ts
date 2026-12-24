@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import type { ActionResult } from '@/components/ActionForm';
 import { api, ApiError, apiPutJpeg, describe } from '@/lib/api';
+import { toWindows, type Period } from '@/lib/hours';
 import { ALLERGENS, NUTRIENTS, WEEKDAYS, parseClock, parseMoney, parseNutrient, parsePercentBp } from '@/lib/format';
 
 /**
@@ -44,6 +45,34 @@ export async function createBranch(_: ActionResult | null, d: FormData) {
   return run('/branches', async () => {
     await api('POST', '/v1/admin/branches', { name: s(d, 'name'), code: s(d, 'code').toUpperCase() });
     return 'Loja criada.';
+  });
+}
+
+/** MORG-002: two periods a day; one that ends before it starts goes on into the next day. */
+export async function updateBranchHours(_: ActionResult | null, d: FormData) {
+  const byDay: Period[][] = [];
+  for (let day = 0; day < 7; day++) {
+    const periods: Period[] = [];
+    for (const n of [0, 1]) {
+      const from = s(d, `from_${day}_${n}`), to = s(d, `to_${day}_${n}`);
+      if (!from && !to) continue;
+      const start = parseClock(from), end = parseClock(to);
+      if (start === null || end === null) return { ok: false, message: `${WEEKDAYS[day]}: informe início e fim (HH:MM).` };
+      periods.push({ start, end });
+    }
+    byDay.push(periods);
+  }
+  const restricted = s(d, 'mode') === 'RESTRICTED';
+  const hours = restricted ? toWindows(byDay) : [];
+  if (restricted && !hours.length) return { ok: false, message: 'Informe ao menos um dia com horário, ou escolha "Sempre aberta".' };
+  for (const a of hours) {
+    if (hours.some(b => a !== b && a.weekday === b.weekday && a.startMinute <= b.startMinute && b.startMinute < a.endMinute)) {
+      return { ok: false, message: `${WEEKDAYS[a.weekday]}: há períodos que se sobrepõem. Confira também o fim do dia anterior.` };
+    }
+  }
+  return run('/branches', async () => {
+    await api('PUT', `/v1/admin/branches/${encodeURIComponent(s(d, 'id'))}/hours`, { hours });
+    return hours.length ? 'Horário salvo. Já vale no servidor; os totens mostram em até 1 minuto.' : 'Loja sempre aberta para o totem.';
   });
 }
 

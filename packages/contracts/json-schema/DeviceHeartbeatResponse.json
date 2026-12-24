@@ -13,11 +13,56 @@
     },
     "maintenance": {
       "type": "boolean"
+    },
+    "store": {
+      "type": "object",
+      "properties": {
+        "open": {
+          "type": "boolean"
+        },
+        "nextOpening": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "daysAhead": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 7
+                },
+                "weekday": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 6
+                },
+                "startMinute": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1439
+                }
+              },
+              "required": [
+                "daysAhead",
+                "weekday",
+                "startMinute"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "open",
+        "nextOpening"
+      ]
     }
   },
   "required": [
     "ok",
     "serverTime",
-    "maintenance"
+    "maintenance",
+    "store"
   ]
 }

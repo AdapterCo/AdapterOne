@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Req, StreamableFile, UseGuards } from '@nestjs/common';
 import {
-  BranchCreateRequest, CatalogImportRequest, CategoryUpsert, CouponCreateRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
+  BranchCreateRequest, BranchHoursRequest, CatalogImportRequest, CategoryUpsert, CouponCreateRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
   ModifierCreateRequest, ModifierGroupCreateRequest, MultibuyOfferCreateRequest, QuantityDiscountCreateRequest, PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import type { FastifyRequest } from 'fastify';
@@ -72,6 +72,11 @@ export class AdminController {
   @Post('branches') @Roles('OWNER')
   createBranch(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
     return this.catalog.createBranch(p, parse(BranchCreateRequest, b), String(r.id));
+  }
+
+  @Put('branches/:id/hours') @Roles('OWNER', 'MANAGER')
+  branchHours(@Principal() p: TenantAdmin, @Param('id') id: string, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.catalog.setBranchHours(p, uuidParam(id), parse(BranchHoursRequest, b).hours, String(r.id));
   }
 
   @Get('devices') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')

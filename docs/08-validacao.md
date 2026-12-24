@@ -563,3 +563,25 @@ aberta por mais de um ciclo de heartbeat, o Pix simulado foi aprovado e só depo
 
 **Não validado:** caixa (PDV) no app (coberto por teste de widget), Android (aparelho bloqueado), build release e VPS. DEV-008
 continua `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Horário de funcionamento da loja — parte do MORG-002 (2026-12-23)
+
+**Implementado:** migration `0023_branch_hours.sql`; `PUT /v1/admin/branches/:id/hours`; erro `STORE_CLOSED`; `store` na
+configuração e no heartbeat; edição em Lojas no One Manager; tela "Estamos fechados" no totem. Decisões na ADR 0026.
+
+**Testes executados:** API 110/110 (3 novos: regra e tolerância, inclusive na virada do dia e da semana; papéis, isolamento,
+entradas inválidas e auditoria; pedido existente concluído com a loja fechada, caixa vendendo, reabertura imediata). Painel 2/2
+(novos: conversão de períodos que passam da meia-noite). Terminal: `flutter analyze` sem issues e `flutter test` 37/37 (5 novos).
+Fundação 11/11; contracts 6/6; payment-adapters 5/5; peripheral-adapters 4/4; simulador 3/3. Build do painel sem erros.
+
+**E2E (painel local e app Windows como totem, build debug):** períodos sobrepostos foram recusados; quinta 11:00–15:00 e
+18:00–02:00 foi salva e reaberta igual. Na quarta à noite o totem mostrou "Estamos fechados. Abrimos amanhã às 11:00." e, com a
+loja de novo sempre aberta, voltou ao início.
+
+**Defeitos do painel encontrados no E2E e corrigidos:**
+- Um formulário recusado perdia tudo o que tinha sido digitado (todos os formulários do painel).
+- Depois de salvar, seletores voltavam a mostrar o valor antigo; salvar de novo desfazia a mudança. Afetava a disponibilidade e
+  os alergênicos do produto, já publicados. Conferido no painel nos três formulários.
+
+**Não validado:** a tolerância de 10 minutos e a mudança no minuto exato no app (cobertas por testes automáticos), Android,
+build release e VPS. MORG-002 continua `PENDENTE_VALIDACAO_COMERCIAL`.

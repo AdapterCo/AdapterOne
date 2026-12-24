@@ -82,6 +82,10 @@ async function promotionHours(c: Client, ids: string[]) {
   }
   return m;
 }
+const branchView = (b: Record<string, any>, hours: AvailabilityWindow[] = []) => ({
+  id: b.id as string, name: b.name as string, code: b.code as string, timezone: b.timezone as string, status: b.status as string,
+  createdAt: iso(b.created_at), hours,
+});
 const hoursText = (ws: AvailabilityWindow[]) => ws.map(w => `${w.weekday} ${w.startMinute}-${w.endMinute}`).join(';');
 
 const promotionView = (r: Record<string, any>, hours: AvailabilityWindow[] = []) => {
@@ -188,9 +192,36 @@ export class CatalogService {
 
   // ---------- branches ----------
   async listBranches(p: TenantAdmin) {
-    return this.db.tx(this.ctx(p), async c => (await c.query('SELECT * FROM branches ORDER BY name')).rows.map(b => ({
-      id: b.id, name: b.name, code: b.code, timezone: b.timezone, status: b.status, createdAt: iso(b.created_at),
-    })));
+    return this.db.tx(this.ctx(p), async c => {
+      const hours = await this.branchHours(c);
+      return (await c.query('SELECT * FROM branches ORDER BY name')).rows.map(b => branchView(b, hours.get(b.id)));
+    });
+  }
+
+  private async branchHours(c: Client, branchId: string | null = null) {
+    const m = new Map<string, AvailabilityWindow[]>();
+    for (const w of (await c.query(
+      'SELECT branch_id, weekday, start_minute, end_minute FROM branch_hours WHERE $1::uuid IS NULL OR branch_id = $1 ORDER BY weekday, start_minute', [branchId])).rows) {
+      m.set(w.branch_id, [...(m.get(w.branch_id) ?? []), { weekday: w.weekday, startMinute: w.start_minute, endMinute: w.end_minute }]);
+    }
+    return m;
+  }
+
+  /** MORG-002: applies at once, on the server; terminals show it after their next heartbeat. */
+  async setBranchHours(p: TenantAdmin, id: string, hours: AvailabilityWindow[], cid: string) {
+    return this.db.tx(this.ctx(p), async c => {
+      const b = (await c.query('SELECT * FROM branches WHERE id = $1 FOR UPDATE', [id])).rows[0];
+      if (!b) throw notFound();
+      if (hoursText((await this.branchHours(c, id)).get(id) ?? []) !== hoursText(hours)) {
+        await c.query('DELETE FROM branch_hours WHERE branch_id = $1', [id]);
+        for (const w of hours) {
+          await c.query('INSERT INTO branch_hours(tenant_id, branch_id, weekday, start_minute, end_minute) VALUES ($1,$2,$3,$4,$5)',
+            [p.tenantId, id, w.weekday, w.startMinute, w.endMinute]);
+        }
+        await this.audit.record(c, p.tenantId, this.actor(p), 'BRANCH_HOURS_CHANGED', 'branch', id, cid, { hours: hoursText(hours) });
+      }
+      return branchView(b, hours);
+    });
   }
 
   async createBranch(p: TenantAdmin, b: BranchCreateRequest, cid: string) {
@@ -200,7 +231,7 @@ export class CatalogService {
           [p.tenantId, b.name, b.code, b.timezone])).rows[0];
         await c.query('INSERT INTO catalog_versions(tenant_id, branch_id) VALUES ($1,$2)', [p.tenantId, r.id]);
         await this.audit.record(c, p.tenantId, this.actor(p), 'BRANCH_CREATED', 'branch', r.id, cid, { name: b.name });
-        return { id: r.id, name: r.name, code: r.code, timezone: r.timezone, status: r.status, createdAt: iso(r.created_at) };
+        return branchView(r);
       } catch (e) {
         if (isUniqueViolation(e)) throw new AppError('CONFLICT', 409, 'Branch code already exists');
         throw e;
