@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -63,12 +64,14 @@ class _SaleScreenState extends State<SaleScreen> {
     super.initState();
     _attract = !pdv;
     HardwareKeyboard.instance.addHandler(_onKey);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
     s.addListener(_onState);
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
     s.removeListener(_onState);
     _searchFocus.dispose();
     _cartChanged.dispose();
@@ -132,12 +135,19 @@ class _SaleScreenState extends State<SaleScreen> {
     if (mounted) _barcodeFocus.requestFocus();
   }
 
-  /// Kiosk: abandoned carts are cleared after 90 s without interaction.
+  /// Touches inside a dialog or the cart sheet count too: they are other routes, outside this screen's widgets.
+  void _onPointer(PointerEvent e) {
+    if (e is PointerDownEvent) _touch();
+  }
+
+  /// Kiosk: abandoned carts are cleared after 90 s without interaction, with any window left open over them. Never during
+  /// the checkout: an order that exists runs to its end.
   void _touch() {
-    if (pdv) return;
+    if (pdv || _attract || _inCheckout) return;
     _idle?.cancel();
     _idle = Timer(const Duration(seconds: 90), () {
-      if (!mounted) return;
+      if (!mounted || _inCheckout) return;
+      Navigator.of(context).popUntil((r) => r.isFirst);
       setState(() {
         _resetSale();
         _attract = true;
@@ -153,7 +163,7 @@ class _SaleScreenState extends State<SaleScreen> {
   }
 
   /// KSEL-004: a product with option groups opens the chooser first; cancelling adds nothing.
-  Future<void> _add(CatalogVariant v, String name, [CatalogProduct? p]) async {
+  Future<bool> _add(CatalogVariant v, String name, [CatalogProduct? p]) async {
     _touch();
     var modifiers = const <ModifierOption>[];
     final groups = p?.modifierGroups ?? const <ModifierGroup>[];
@@ -162,12 +172,13 @@ class _SaleScreenState extends State<SaleScreen> {
         context: context,
         builder: (_) => ModifierDialog(title: name, basePriceMinor: v.currentPriceMinor, groups: groups),
       );
-      if (chosen == null || !mounted) return;
+      if (chosen == null || !mounted) return false;
       modifiers = chosen;
       _touch();
     }
     final ok = cart.add(v, name, modifiers: modifiers);
     setState(() => _toast = ok ? null : 'Quantidade máxima disponível atingida para $name.');
+    return ok;
   }
 
   void _inc(CartLine l) {
@@ -256,6 +267,22 @@ class _SaleScreenState extends State<SaleScreen> {
       setState(() => _toast = 'Abra o turno antes de iniciar uma venda.');
       return;
     }
+    // KUI-008: once per cart, and only when there is something to offer.
+    if (!pdv && !cart.suggested && s.catalog != null) {
+      final items = suggestionsFor(cart, s.catalog!, DateTime.now());
+      if (items.isNotEmpty) {
+        cart.suggested = true;
+        final go = await showDialog<bool>(
+          context: context,
+          builder: (_) => SuggestionsDialog(
+            items: items,
+            photoOf: (p) => s.images.file(p.image),
+            onAdd: (p, v) => _add(v, p.variants.length > 1 ? '${p.name} · ${v.name}' : p.name, p),
+          ),
+        );
+        if (go != true || !mounted || !_canCharge) return;
+      }
+    }
     // KEND-004: ask once per cart; kept if the customer comes back from checkout.
     if (cart.fulfillment == null) {
       final choice = await showDialog<FulfillmentChoice>(context: context, builder: (_) => FulfillmentDialog(initialNote: cart.orderNote));
@@ -281,6 +308,8 @@ class _SaleScreenState extends State<SaleScreen> {
         _attract = !pdv;
       }
     });
+    // Back with the cart (not paid): count again, or an abandoned cart would wait for the next touch.
+    _touch();
     unawaited(s.refreshCatalog().catchError((_) {}));
     if (pdv) _barcodeFocus.requestFocus();
   }
@@ -356,8 +385,6 @@ class _SaleScreenState extends State<SaleScreen> {
     final products = searchCatalog(pool, query: _search.text, categoryId: _categoryId == null || _categoryId!.startsWith('_') ? null : _categoryId);
     return MediaQuery(
       data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(_largeText ? 1.18 : 1.0)),
-      child: Listener(
-      onPointerDown: (_) => _touch(),
       child: Scaffold(
         body: SafeArea(
           child: LayoutBuilder(builder: (context, box) {
@@ -377,7 +404,6 @@ class _SaleScreenState extends State<SaleScreen> {
             return Row(children: [Expanded(child: menu), SizedBox(width: 380, child: _cartPanel())]);
           }),
         ),
-      ),
       ),
     );
   }

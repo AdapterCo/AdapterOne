@@ -124,6 +124,16 @@ export async function updateProductDetails(_: ActionResult | null, d: FormData) 
   });
 }
 
+/** KUI-008 / CAT-009: empty fields are skipped and repeated ones count once. */
+export async function updateRelatedProducts(_: ActionResult | null, d: FormData) {
+  const id = s(d, 'id');
+  return run(`/catalog/${id}`, async () => {
+    const relatedProductIds = [...new Set([0, 1, 2, 3].map(n => s(d, `related_${n}`)).filter(Boolean))];
+    await api('PATCH', `/v1/admin/products/${encodeURIComponent(id)}`, { expectedVersion: Number(s(d, 'version')), relatedProductIds });
+    return relatedProductIds.length ? 'Sugestões salvas. Os totens recebem no próximo catálogo.' : 'Este produto não sugere mais nenhum outro.';
+  });
+}
+
 /** CAT-007 */
 export async function createVariant(_: ActionResult | null, d: FormData) {
   const id = s(d, 'productId');

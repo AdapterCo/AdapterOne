@@ -20,6 +20,19 @@ class CartLine {
   int get subtotalMinor => (variant.currentPriceMinor + modifiersMinor) * quantity;
 }
 
+/// KUI-008: what to offer with this cart: items suggested by its products, in cart order, that can be added right now.
+/// A product already in the cart is not offered; one with variations offers each of them.
+List<(CatalogProduct, CatalogVariant)> suggestionsFor(Cart cart, Catalog catalog, DateTime now, {int max = 6}) {
+  final inCart = {for (final l in cart.lines) ?catalog.productOf(l.variant.id)?.id};
+  final ids = <String>{for (final id in inCart) ...?catalog.productById(id)?.relatedIds}.difference(inCart);
+  return [
+    for (final id in ids)
+      if (catalog.productById(id) case final p? when p.availableAt(now.toLocal()))
+        for (final v in p.variants)
+          if (v.available > 0) (p, v),
+  ].take(max).toList();
+}
+
 /// Order-independent identity of a set of options (the server sorts them too).
 String modifierKeyOf(List<ModifierOption> mods) => (mods.map((m) => m.id).toList()..sort()).join(',');
 
@@ -51,6 +64,9 @@ class Cart {
 
   /// Why the server refused the coupon at order time, shown back on the cart.
   String? couponNotice;
+
+  /// KUI-008: suggestions are offered once per cart.
+  bool suggested = false;
 
   /// KEND-004: chosen before checkout; cleared with the cart.
   Fulfillment? fulfillment;
@@ -168,6 +184,7 @@ class Cart {
 
   void clear() {
     lines.clear();
+    suggested = false;
     removeCoupon();
     fulfillment = null;
     orderNote = null;

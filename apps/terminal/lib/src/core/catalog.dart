@@ -236,9 +236,13 @@ class CatalogProduct {
     this.quantityDiscounts = const [],
     this.multibuy,
     this.image,
+    this.relatedIds = const [],
   });
   final String id;
   final String categoryId;
+
+  /// KUI-008: products the establishment suggests with this one, in its order.
+  final List<String> relatedIds;
 
   /// CAT-005: null when the product has no photo.
   final ProductImageRef? image;
@@ -337,6 +341,11 @@ class Catalog {
             quantityDiscounts: QuantityDiscount.listFromJson(p['quantityDiscounts']),
             multibuy: MultibuyOffer.fromJson(p['multibuy']),
             image: ProductImageRef.fromJson(p['image']),
+            relatedIds: [
+              if (p['relatedProductIds'] is List)
+                for (final id in p['relatedProductIds'] as List)
+                  if (id is String) id,
+            ],
             variants: [
               for (final v in p['variants'] as List)
                 CatalogVariant(

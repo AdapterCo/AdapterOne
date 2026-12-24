@@ -4,7 +4,7 @@ import { ActionForm, Submit } from '@/components/ActionForm';
 import { ProductPhoto } from '@/components/ProductPhoto';
 import { api } from '@/lib/api';
 import { ALLERGENS, NUTRIENTS, WEEKDAYS, clock, decigrams, money, percent } from '@/lib/format';
-import { createModifier, createModifierGroup, createMultibuyOffer, createQuantityDiscount, createVariant, disableMultibuyOffer, disableQuantityDiscount, setModifierActive, updateProductAvailability, updateProductDetails, updateProductInfo, updateVariant } from '../../actions';
+import { createModifier, createModifierGroup, createMultibuyOffer, createQuantityDiscount, createVariant, disableMultibuyOffer, disableQuantityDiscount, setModifierActive, updateProductAvailability, updateProductDetails, updateProductInfo, updateRelatedProducts, updateVariant } from '../../actions';
 
 const groupRule = (min: number, max: number) =>
   min === 1 && max === 1 ? 'escolha única obrigatória' : min === 0 ? `opcional, até ${max}` : min === max ? `escolha ${min}` : `escolha de ${min} a ${max}`;
@@ -29,6 +29,8 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
     .flatMap(x => x.variants.filter((v: any) => v.active).map((v: any) => ({ id: v.id as string, label: v.name === x.name ? x.name : `${x.name} — ${v.name}` })))
     .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
   const componentName = new Map(components.map(c => [c.id, c.label]));
+  // KUI-008: an already chosen product stays listed even if it was deactivated later.
+  const suggestible = products.filter(x => x.id !== p.id && (x.active || p.relatedProductIds.includes(x.id)));
   const activeOffer = offers.find(o => o.active);
   const zones = [...new Set(branches.map(b => b.timezone as string))];
   const byDay = new Map<number, { startMinute: number; endMinute: number }[]>();
@@ -104,6 +106,24 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
             </ActionForm>
           </>
         )}
+      </div>
+      <div className="card" style={{ marginBottom: 16 }}>
+        <h2>Sugerir junto</h2>
+        <p className="muted" style={{ fontSize: 13 }}>
+          Quando este produto está no pedido, o totem oferece até quatro outros, uma única vez, antes de finalizar. Vale também para combos.
+          O totem não oferece o que já está no pedido, esgotado ou fora do horário. O caixa não mostra sugestões.
+        </p>
+        <ActionForm action={updateRelatedProducts}>
+          <input type="hidden" name="id" value={p.id} /><input type="hidden" name="version" value={p.version} />
+          {[0, 1, 2, 3].map(n => (
+            <div className="field" key={n}><label htmlFor={'rel-' + n}>{n + 1}ª sugestão</label>
+              <select key={p.relatedProductIds[n] ?? ''} id={'rel-' + n} name={'related_' + n} defaultValue={p.relatedProductIds[n] ?? ''}>
+                <option value="">Nenhuma</option>
+                {suggestible.map(x => <option key={x.id} value={x.id}>{x.name}{x.active ? '' : ' (desativado)'}</option>)}
+              </select></div>
+          ))}
+          <Submit>Salvar sugestões</Submit>
+        </ActionForm>
       </div>
       <ProductPhoto id={p.id} name={p.name} sha256={p.image?.sha256 ?? null} />
       <div className="card" style={{ marginBottom: 16 }}>

@@ -619,3 +619,23 @@ sem erros. O terminal não mudou e não foi testado de novo.
 supervisor; bloqueio e desbloqueio; login com a conta nova, sem o menu "Equipe" e com a página recusada.
 
 **Não validado:** leitura do QR por um celular de verdade e o link na VPS. Os itens continuam `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Sugestões de produtos — KUI-008 e parte do CAT-009 (2026-12-24)
+
+**Implementado:** migration `0025_related_products.sql`; `relatedProductIds` em `PATCH /v1/admin/products/:id`, na lista de produtos e
+no catálogo assinado; "Sugerir junto" na página do produto; janela "Que tal acompanhar?" no totem. Decisões na ADR 0029.
+
+**Testes executados:** API 121/121 (2 novos: entradas inválidas, outra empresa, versão desatualizada, ordem, canal, preço e produto
+desativado). Terminal 43/43 (6 novos). Painel 2/2; fundação 11/11; contracts 6/6; payment-adapters 5/5; peripheral-adapters 4/4;
+simulador 3/3. `flutter analyze`, typecheck e build do painel sem erros.
+
+**E2E (painel local e moto g 20):** três sugestões salvas no Classic Burger; no celular, a janela mostrou as três na ordem; o
+refrigerante adicionado por ela levou o pedido a R$ 29,80, igual no servidor; Pix simulado aprovado.
+
+**Corrigido junto (reinício por inatividade do totem, já publicado):**
+- Toques dentro de uma janela não contavam: após 90 s o carrinho era apagado com o cliente ainda usando a janela, que ficava aberta
+  sobre a tela inicial. O teste novo falha na versão anterior da tela.
+- Ao voltar do pagamento sem pagar, a contagem só recomeçava no toque seguinte; um carrinho abandonado ali ficava para o próximo cliente.
+- No moto g 20, uma janela abandonada foi fechada com o carrinho e o totem voltou à tela inicial.
+
+**Não validado:** app Windows nesta entrega, build release e VPS. Os itens continuam `PENDENTE_VALIDACAO_COMERCIAL`.

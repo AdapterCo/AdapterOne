@@ -67,6 +67,15 @@ async function imagesByProduct(c: Client) {
     .map(r => [r.product_id as string, { sha256: r.sha256 as string, width: r.width as number, height: r.height as number }]));
 }
 
+/** KUI-008 / CAT-009: suggested products per product, in the establishment's order. */
+async function relatedByProduct(c: Client) {
+  const m = new Map<string, string[]>();
+  for (const r of (await c.query('SELECT product_id, related_product_id FROM product_relations ORDER BY product_id, position')).rows) {
+    m.set(r.product_id, [...(m.get(r.product_id) ?? []), r.related_product_id]);
+  }
+  return m;
+}
+
 const iso = (d: Date) => d.toISOString();
 
 /** PRICE-007: weekly windows of each promotion, by promotion id (RLS scopes them to the tenant). */
@@ -335,10 +344,11 @@ export class CatalogService {
       const stock = (await c.query('SELECT branch_id, variant_id, on_hand, reserved FROM stock_positions')).rows;
       const windows = await windowsByProduct(c);
       const images = await imagesByProduct(c);
+      const related = await relatedByProduct(c);
       return products.map(pr => ({
         id: pr.id, categoryId: pr.category_id, kind: pr.kind as 'STANDARD' | 'COMBO', name: pr.name, description: pr.description, active: pr.active,
         version: pr.version, updatedAt: iso(pr.updated_at), ...productInfo(pr),
-        channels: pr.channels as string[], availability: windows.get(pr.id) ?? [], featured: pr.featured as boolean, image: images.get(pr.id) ?? null,
+        channels: pr.channels as string[], availability: windows.get(pr.id) ?? [], featured: pr.featured as boolean, image: images.get(pr.id) ?? null, relatedProductIds: related.get(pr.id) ?? [],
         variants: variants.filter(v => v.product_id === pr.id).map(v => ({
           id: v.id, sku: v.sku, barcode: v.barcode, name: v.name, active: v.active,
           prices: prices.filter(x => x.variant_id === v.id).map(x => ({ branchId: x.branch_id, amountMinor: x.amount_minor })),
@@ -410,8 +420,17 @@ export class CatalogService {
           'UPDATE variants SET name = $2 WHERE product_id = $1 AND name = $3 AND (SELECT count(*) FROM variants WHERE product_id = $1) = 1', [id, b.name, old.name]);
       }
       if (b.availability !== undefined) await replaceWindows(c, p.tenantId, id, b.availability);
+      if (b.relatedProductIds !== undefined) {
+        if (b.relatedProductIds.includes(id)) throw new AppError('VALIDATION_FAILED', 400, 'A product cannot be related to itself');
+        const found = (await c.query('SELECT 1 FROM products WHERE id = ANY($1::uuid[])', [b.relatedProductIds])).rowCount;
+        if (found !== b.relatedProductIds.length) throw notFound();
+        await c.query('DELETE FROM product_relations WHERE product_id = $1', [id]);
+        await c.query(
+          `INSERT INTO product_relations(tenant_id, product_id, related_product_id, position)
+           SELECT $1, $2, x.id, x.n - 1 FROM unnest($3::uuid[]) WITH ORDINALITY AS x(id, n)`, [p.tenantId, id, b.relatedProductIds]);
+      }
       await this.bump(c);
-      const basics = (['name', 'description', 'categoryId', 'active'] as const).filter(k => b[k] !== undefined);
+      const basics = (['name', 'description', 'categoryId', 'active', 'relatedProductIds'] as const).filter(k => b[k] !== undefined);
       const infoChanged = (['allergens', 'mayContain', 'nutrition'] as const).filter(k => b[k] !== undefined);
       await this.audit.record(c, p.tenantId, this.actor(p), 'PRODUCT_UPDATED', 'product', id, cid, {
         version: r.version, ...(basics.length ? { fields: basics.join(',') } : {}), ...(b.name !== undefined ? { name: b.name } : {}),
@@ -798,11 +817,12 @@ export class CatalogService {
         list.push({ priceMinor: x.amount_minor, label: x.label, startsAt: iso(x.starts_at), endsAt: iso(x.ends_at), hours: promoHours.get(x.id) ?? [] });
         promos.set(x.variant_id, list);
       }
-      const products = new Map<string, { id: string; categoryId: string; kind: 'STANDARD' | 'COMBO'; name: string; description: string; availability: AvailabilityWindow[]; featured: boolean; modifierGroups: unknown[]; quantityDiscounts: unknown[]; multibuy: { buyQuantity: number; payQuantity: number } | null; image: { sha256: string; width: number; height: number } | null; variants: unknown[] } & ReturnType<typeof productInfo>>();
+      const products = new Map<string, { id: string; categoryId: string; kind: 'STANDARD' | 'COMBO'; name: string; description: string; availability: AvailabilityWindow[]; featured: boolean; modifierGroups: unknown[]; quantityDiscounts: unknown[]; multibuy: { buyQuantity: number; payQuantity: number } | null; image: { sha256: string; width: number; height: number } | null; relatedProductIds: string[]; variants: unknown[] } & ReturnType<typeof productInfo>>();
       const modGroups = await activeModifierGroups(c, p.branchId);
       const qtyDiscounts = await activeQuantityDiscounts(c);
       const multibuy = await activeMultibuyOffers(c);
       const images = await imagesByProduct(c);
+      const related = await relatedByProduct(c);
       // A required group with no offered option (all deactivated) makes the product unorderable: shown as sold out.
       const blocked = new Set((await c.query(
         `SELECT DISTINCT g.product_id FROM modifier_groups g
@@ -818,7 +838,7 @@ export class CatalogService {
           pr = { id: r.product_id, categoryId: r.category_id, kind: r.kind, name: r.product_name, description: r.description, ...productInfo(r), availability: windows.get(r.product_id) ?? [], featured: r.featured,
             modifierGroups: (modGroups.get(r.product_id) ?? []).slice(0, 10),
             quantityDiscounts: (qtyDiscounts.get(r.product_id) ?? []).slice(0, 5), multibuy: multibuy.get(r.product_id) ?? null,
-            image: images.get(r.product_id) ?? null, variants: [] };
+            image: images.get(r.product_id) ?? null, relatedProductIds: related.get(r.product_id) ?? [], variants: [] };
           products.set(r.product_id, pr);
         }
         pr.variants.push({
@@ -827,6 +847,8 @@ export class CatalogService {
           promotions: (promos.get(r.id) ?? []).filter(x => x.priceMinor < r.amount_minor).slice(0, 10),
         });
       }
+      // KUI-008: a suggestion this device cannot sell (channel, price, inactive) never reaches it.
+      for (const pr of products.values()) pr.relatedProductIds = pr.relatedProductIds.filter(x => products.has(x));
       // KUI-007: aggregated paid units only (no customer data), restricted to products this device can see.
       const best = (await c.query(
         `SELECT v.product_id, SUM(oi.quantity)::int AS units

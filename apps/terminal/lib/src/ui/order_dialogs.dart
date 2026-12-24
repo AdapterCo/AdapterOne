@@ -1,9 +1,72 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../core/cart.dart';
 import '../core/catalog.dart';
 import '../core/money.dart';
 import '../theme.dart';
+import 'widgets.dart';
+
+/// KUI-008: the establishment's suggestions before checkout. Pops true to go on (with or without additions) and null to
+/// go back to the cart. [onAdd] does what a tap on the menu does and tells whether the item entered the cart.
+class SuggestionsDialog extends StatefulWidget {
+  const SuggestionsDialog({super.key, required this.items, required this.onAdd, required this.photoOf});
+  final List<(CatalogProduct, CatalogVariant)> items;
+  final Future<bool> Function(CatalogProduct, CatalogVariant) onAdd;
+  final File? Function(CatalogProduct) photoOf;
+  @override
+  State<SuggestionsDialog> createState() => _SuggestionsDialogState();
+}
+
+class _SuggestionsDialogState extends State<SuggestionsDialog> {
+  final _added = <String>{};
+  bool _busy = false;
+
+  Future<void> _add(CatalogProduct p, CatalogVariant v) async {
+    if (_busy) return;
+    _busy = true;
+    final ok = await widget.onAdd(p, v);
+    _busy = false;
+    if (ok && mounted) setState(() => _added.add(v.id));
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Que tal acompanhar?'),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              for (final (p, v) in widget.items)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(children: [
+                    ClipRRect(borderRadius: BorderRadius.circular(12), child: SizedBox(width: 64, height: 64, child: ProductPhoto(file: widget.photoOf(p), name: p.name))),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(p.variants.length > 1 ? '${p.name} · ${v.name}' : p.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                        Text(formatBrl(v.currentPriceMinor), style: const TextStyle(color: Brand.ink600)),
+                        // KSEL-008: the warning is not lost by adding from here.
+                        if (p.hasAllergenWarning) const Pill('Alergênicos', bg: Brand.cautionBg, fg: Brand.cautionInk, icon: Icons.warning_amber_rounded),
+                      ]),
+                    ),
+                    const SizedBox(width: 8),
+                    _added.contains(v.id)
+                        ? const Pill('Adicionado', bg: Brand.positiveBg, fg: Brand.positiveInk, icon: Icons.check)
+                        : OutlinedButton(onPressed: () => _add(p, v), child: Text('Adicionar', semanticsLabel: 'Adicionar ${p.name}')),
+                  ]),
+                ),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Voltar')),
+          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(_added.isEmpty ? 'Não, obrigado' : 'Continuar')),
+        ],
+      );
+}
 
 /// KSEL-004: choose a product's options before adding it. Returns the chosen options in group order, or null when
 /// cancelled. "Adicionar" is enabled only when every group's minimum is met; a group never exceeds its maximum.

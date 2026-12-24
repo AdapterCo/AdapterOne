@@ -383,6 +383,8 @@ export const ProductUpdateRequest = z.strictObject({
   channels: ChannelList.optional(),
   availability: AvailabilityList.optional(),
   featured: z.boolean().optional(),
+  /** KUI-008 / CAT-009: products the kiosk suggests with this one, in order; replaced when present. */
+  relatedProductIds: z.array(Uuid).max(4).refine(a => new Set(a).size === a.length, 'Repeated product').optional(),
 }).superRefine(productInfoRefine);
 /** CAT-004: batch import. One line per item, keyed by SKU; blank cells keep the current value. */
 export const CatalogImportColumn = z.enum(['sku', 'nome', 'categoria', 'descricao', 'codigo_barras', 'preco', 'ativo', 'estoque_inicial']);
@@ -523,6 +525,8 @@ export const CatalogProduct = z.object({
   multibuy: CatalogMultibuy.nullable(),
   /** CAT-005: null = no photo. */
   image: ProductImage.nullable(),
+  /** KUI-008: chosen by the establishment, in order; only products of this same catalog. */
+  relatedProductIds: z.array(Uuid).max(4),
   variants: z.array(CatalogVariant),
 });
 export const CatalogPayload = z.object({
