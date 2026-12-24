@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../core/api.dart';
@@ -143,4 +145,25 @@ String describeCoupon(ApiException e) {
   if (e.code == 'COUPON_INVALID') return reasons[e.message] ?? 'Cupom não aplicável.';
   if (e.code == 'VALIDATION_FAILED') return 'Código de cupom inválido.';
   return describeError(e);
+}
+
+/// CAT-005: product photo filling its box, or the product's initial while there is none (or it cannot be decoded).
+class ProductPhoto extends StatelessWidget {
+  const ProductPhoto({super.key, required this.file, required this.name});
+  final File? file;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = Container(
+      color: Brand.forest100,
+      alignment: Alignment.center,
+      child: ExcludeSemantics(
+        child: Text(name.characters.first.toUpperCase(), style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w800, color: Brand.forest700)),
+      ),
+    );
+    final f = file;
+    if (f == null) return initial;
+    return Image.file(f, fit: BoxFit.cover, excludeFromSemantics: true, gaplessPlayback: true, errorBuilder: (_, _, _) => initial);
+  }
 }

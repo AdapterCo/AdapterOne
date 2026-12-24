@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'availability.dart';
 import 'money.dart';
+import 'product_images.dart';
 import 'product_info.dart';
 
 class CatalogCategory {
@@ -234,9 +235,13 @@ class CatalogProduct {
     this.modifierGroups = const [],
     this.quantityDiscounts = const [],
     this.multibuy,
+    this.image,
   });
   final String id;
   final String categoryId;
+
+  /// CAT-005: null when the product has no photo.
+  final ProductImageRef? image;
 
   /// PRICE-006: active offer or null.
   final MultibuyOffer? multibuy;
@@ -331,6 +336,7 @@ class Catalog {
             modifierGroups: ModifierGroup.listFromJson(p['modifierGroups']),
             quantityDiscounts: QuantityDiscount.listFromJson(p['quantityDiscounts']),
             multibuy: MultibuyOffer.fromJson(p['multibuy']),
+            image: ProductImageRef.fromJson(p['image']),
             variants: [
               for (final v in p['variants'] as List)
                 CatalogVariant(

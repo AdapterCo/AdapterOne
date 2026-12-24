@@ -61,6 +61,12 @@ const productInfo = (row: Record<string, unknown>) => ({
   allergens: row.allergens as string[], mayContain: row.may_contain as string[], nutrition: nutritionOf(row),
 });
 
+/** CAT-005: photo reference per product (never the bytes). */
+async function imagesByProduct(c: Client) {
+  return new Map((await c.query('SELECT product_id, sha256, width, height FROM product_images')).rows
+    .map(r => [r.product_id as string, { sha256: r.sha256 as string, width: r.width as number, height: r.height as number }]));
+}
+
 const iso = (d: Date) => d.toISOString();
 
 /** PRICE-007: weekly windows of each promotion, by promotion id (RLS scopes them to the tenant). */
@@ -231,10 +237,11 @@ export class CatalogService {
       const prices = (await c.query('SELECT branch_id, variant_id, amount_minor FROM branch_prices')).rows;
       const stock = (await c.query('SELECT branch_id, variant_id, on_hand, reserved FROM stock_positions')).rows;
       const windows = await windowsByProduct(c);
+      const images = await imagesByProduct(c);
       return products.map(pr => ({
         id: pr.id, categoryId: pr.category_id, kind: pr.kind as 'STANDARD' | 'COMBO', name: pr.name, description: pr.description, active: pr.active,
         version: pr.version, updatedAt: iso(pr.updated_at), ...productInfo(pr),
-        channels: pr.channels as string[], availability: windows.get(pr.id) ?? [], featured: pr.featured as boolean,
+        channels: pr.channels as string[], availability: windows.get(pr.id) ?? [], featured: pr.featured as boolean, image: images.get(pr.id) ?? null,
         variants: variants.filter(v => v.product_id === pr.id).map(v => ({
           id: v.id, sku: v.sku, barcode: v.barcode, name: v.name, active: v.active,
           prices: prices.filter(x => x.variant_id === v.id).map(x => ({ branchId: x.branch_id, amountMinor: x.amount_minor })),
@@ -684,10 +691,11 @@ export class CatalogService {
         list.push({ priceMinor: x.amount_minor, label: x.label, startsAt: iso(x.starts_at), endsAt: iso(x.ends_at), hours: promoHours.get(x.id) ?? [] });
         promos.set(x.variant_id, list);
       }
-      const products = new Map<string, { id: string; categoryId: string; kind: 'STANDARD' | 'COMBO'; name: string; description: string; availability: AvailabilityWindow[]; featured: boolean; modifierGroups: unknown[]; quantityDiscounts: unknown[]; multibuy: { buyQuantity: number; payQuantity: number } | null; variants: unknown[] } & ReturnType<typeof productInfo>>();
+      const products = new Map<string, { id: string; categoryId: string; kind: 'STANDARD' | 'COMBO'; name: string; description: string; availability: AvailabilityWindow[]; featured: boolean; modifierGroups: unknown[]; quantityDiscounts: unknown[]; multibuy: { buyQuantity: number; payQuantity: number } | null; image: { sha256: string; width: number; height: number } | null; variants: unknown[] } & ReturnType<typeof productInfo>>();
       const modGroups = await activeModifierGroups(c, p.branchId);
       const qtyDiscounts = await activeQuantityDiscounts(c);
       const multibuy = await activeMultibuyOffers(c);
+      const images = await imagesByProduct(c);
       // A required group with no offered option (all deactivated) makes the product unorderable: shown as sold out.
       const blocked = new Set((await c.query(
         `SELECT DISTINCT g.product_id FROM modifier_groups g
@@ -702,7 +710,8 @@ export class CatalogService {
         if (!pr) {
           pr = { id: r.product_id, categoryId: r.category_id, kind: r.kind, name: r.product_name, description: r.description, ...productInfo(r), availability: windows.get(r.product_id) ?? [], featured: r.featured,
             modifierGroups: (modGroups.get(r.product_id) ?? []).slice(0, 10),
-            quantityDiscounts: (qtyDiscounts.get(r.product_id) ?? []).slice(0, 5), multibuy: multibuy.get(r.product_id) ?? null, variants: [] };
+            quantityDiscounts: (qtyDiscounts.get(r.product_id) ?? []).slice(0, 5), multibuy: multibuy.get(r.product_id) ?? null,
+            image: images.get(r.product_id) ?? null, variants: [] };
           products.set(r.product_id, pr);
         }
         pr.variants.push({

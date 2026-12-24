@@ -2,7 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import type { ActionResult } from '@/components/ActionForm';
-import { api, ApiError, describe } from '@/lib/api';
+import { api, ApiError, apiPutJpeg, describe } from '@/lib/api';
 import { ALLERGENS, NUTRIENTS, WEEKDAYS, parseClock, parseMoney, parseNutrient, parsePercentBp } from '@/lib/format';
 
 /**
@@ -20,6 +20,24 @@ async function run(path: string, fn: () => Promise<string | ActionResult>): Prom
     unstable_rethrow(e);
     return { ok: false, message: describe(e) };
   }
+}
+
+/** CAT-005: `photo` was resized to JPEG in the browser; the API validates and cleans it. */
+export async function setProductImage(d: FormData): Promise<ActionResult> {
+  const id = s(d, 'id');
+  return run(`/catalog/${id}`, async () => {
+    const f = d.get('photo');
+    if (!(f instanceof File) || !f.size) return { ok: false, message: 'Escolha uma foto.' };
+    await apiPutJpeg(`/v1/admin/products/${encodeURIComponent(id)}/image`, await f.arrayBuffer());
+    return 'Foto salva. Os terminais recebem na próxima sincronização do catálogo.';
+  });
+}
+
+export async function removeProductImage(id: string): Promise<ActionResult> {
+  return run(`/catalog/${id}`, async () => {
+    await api('DELETE', `/v1/admin/products/${encodeURIComponent(id)}/image`);
+    return 'Foto removida.';
+  });
 }
 
 export async function createBranch(_: ActionResult | null, d: FormData) {

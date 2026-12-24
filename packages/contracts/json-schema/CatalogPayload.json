@@ -450,6 +450,37 @@
               }
             ]
           },
+          "image": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 1200
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 1200
+                  }
+                },
+                "required": [
+                  "sha256",
+                  "width",
+                  "height"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "variants": {
             "type": "array",
             "items": {
@@ -573,6 +604,7 @@
           "modifierGroups",
           "quantityDiscounts",
           "multibuy",
+          "image",
           "variants"
         ]
       }

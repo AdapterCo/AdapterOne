@@ -1,12 +1,16 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../core/catalog.dart';
 import '../core/product_info.dart';
 import '../theme.dart';
+import 'widgets.dart';
 
 /// KSEL-007/008: shows only what the establishment registered. Missing data is stated as such, never guessed.
 class ProductInfoDialog extends StatelessWidget {
-  const ProductInfoDialog({super.key, required this.product, required this.onAdd});
+  const ProductInfoDialog({super.key, required this.product, required this.onAdd, this.photo});
+  final File? photo;
   final CatalogProduct product;
 
   /// Null when the product cannot be added now (sold out / offline).
@@ -23,6 +27,13 @@ class ProductInfoDialog extends StatelessWidget {
         width: 460,
         child: SingleChildScrollView(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            if (photo != null) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(height: 220, width: double.infinity, child: ProductPhoto(file: photo, name: p.name)),
+              ),
+              const SizedBox(height: 16),
+            ],
             if (p.description.isNotEmpty) ...[Text(p.description, style: t.bodyLarge), const SizedBox(height: 16)],
             Text('Alergênicos', style: t.titleMedium),
             const SizedBox(height: 6),

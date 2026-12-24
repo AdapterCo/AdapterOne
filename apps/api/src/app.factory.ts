@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { randomUUID } from 'node:crypto';
+import { PRODUCT_IMAGE } from '@adapter/contracts';
 import { AppModule } from './app.module.js';
 import { ErrorFilter } from './common/errors.js';
 import type { Config } from './config.js';
@@ -24,6 +25,9 @@ export async function createApp(cfg: Config, opts: { logger?: boolean } = {}) {
     genReqId: () => randomUUID(),
     logger: false,
   });
+  // CAT-005: photos arrive as raw bytes; every other body keeps the 64 KB limit. Room for the metadata that is removed.
+  adapter.getInstance().addContentTypeParser('image/jpeg', { parseAs: 'buffer', bodyLimit: PRODUCT_IMAGE.maxBytes + 64 * 1024 },
+    (_req, body, done) => done(null, body));
   const app = await NestFactory.create<NestFastifyApplication>(AppModule.register(cfg, db, provider), adapter, {
     logger: opts.logger === false ? false : ['error', 'warn', 'log'],
   });

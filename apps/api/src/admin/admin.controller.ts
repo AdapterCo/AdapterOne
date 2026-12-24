@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Req, StreamableFile, UseGuards } from '@nestjs/common';
 import {
   BranchCreateRequest, CatalogImportRequest, CategoryUpsert, CouponCreateRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
   ModifierCreateRequest, ModifierGroupCreateRequest, MultibuyOfferCreateRequest, QuantityDiscountCreateRequest, PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
@@ -9,6 +9,7 @@ import { AdminGuard } from '../auth/guards.js';
 import { Principal, Roles, type TenantAdmin } from '../auth/principal.js';
 import { CatalogImportService } from '../catalog/catalog-import.service.js';
 import { CatalogService } from '../catalog/catalog.service.js';
+import { ProductImagesService } from '../catalog/product-images.service.js';
 import { parse, uuidParam } from '../common/validation.js';
 import { notFound } from '../common/errors.js';
 import { CouponsService } from '../coupons/coupons.service.js';
@@ -43,6 +44,7 @@ export class AdminController {
     private readonly audit: AuditService,
     private readonly coupons: CouponsService,
     private readonly imports: CatalogImportService,
+    private readonly images: ProductImagesService,
   ) {}
 
   // ---------- coupons (KEND-002, PRICE-005, PRICE-009) ----------
@@ -146,6 +148,22 @@ export class AdminController {
   @Patch('products/:id') @Roles('OWNER', 'MANAGER')
   updateProduct(@Principal() p: TenantAdmin, @Param('id') id: string, @Body() b: unknown, @Req() r: FastifyRequest) {
     return this.catalog.updateProduct(p, uuidParam(id), parse(ProductUpdateRequest, b), String(r.id));
+  }
+
+  // ---------- product photo (CAT-005) ----------
+  @Get('products/:id/image') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  async productImage(@Principal() p: TenantAdmin, @Param('id') id: string) {
+    return new StreamableFile(await this.images.forAdmin(p, uuidParam(id)), { type: 'image/jpeg' });
+  }
+
+  @Put('products/:id/image') @Roles('OWNER', 'MANAGER')
+  setProductImage(@Principal() p: TenantAdmin, @Param('id') id: string, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.images.set(p, uuidParam(id), b, String(r.id));
+  }
+
+  @Delete('products/:id/image') @Roles('OWNER', 'MANAGER')
+  removeProductImage(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
+    return this.images.remove(p, uuidParam(id), String(r.id));
   }
 
   // ---------- promotions (PRICE-002) ----------

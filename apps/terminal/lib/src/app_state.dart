@@ -7,6 +7,7 @@ import 'config.dart';
 import 'core/api.dart';
 import 'core/catalog.dart';
 import 'core/device_store.dart';
+import 'core/product_images.dart';
 
 enum Phase { booting, enrollment, operatorSignIn, ready, revoked }
 
@@ -33,16 +34,18 @@ class DeviceConfig {
 
 /// Device session controller: enrollment, token renewal, signed catalog, operator session, heartbeat.
 class AppState extends ChangeNotifier {
-  AppState({ApiClient? api, CredentialStore? store, CatalogCache? cache})
+  AppState({ApiClient? api, CredentialStore? store, CatalogCache? cache, ProductImageStore? images})
       : api = api ?? ApiClient(),
         store = store ?? SecureCredentialStore(),
-        cache = cache ?? CatalogCache() {
+        cache = cache ?? CatalogCache(),
+        images = images ?? ProductImageStore() {
     this.api.refresher = _refreshToken;
   }
 
   final ApiClient api;
   final CredentialStore store;
   final CatalogCache cache;
+  final ProductImageStore images;
 
   Phase phase = Phase.booting;
   DeviceConfig? config;
@@ -115,6 +118,28 @@ class AppState extends ChangeNotifier {
     catalog = await CatalogVerifier(_creds!.catalogKey!).verify(signed);
     await cache.save(signed);
     notifyListeners();
+    unawaited(_syncImages());
+  }
+
+  bool _syncing = false;
+
+  /// CAT-005: photos come after the catalog, in the background, one run at a time; a newer catalog runs again.
+  Future<void> _syncImages() async {
+    if (_syncing) return;
+    _syncing = true;
+    try {
+      Catalog? done;
+      while (catalog != null && !identical(done, catalog)) {
+        done = catalog;
+        await images.sync({for (final p in done!.products) ?p.image?.sha256}, (sha) => api.getBytes('/v1/device/product-images/$sha'),
+            onReady: () { if (catalog != null) notifyListeners(); });
+      }
+      if (catalog == null) await images.clear();
+    } catch (_) {
+      // No photo directory: the cards keep the initial of the product.
+    } finally {
+      _syncing = false;
+    }
   }
 
   Future<String?> _refreshToken() async {
@@ -235,6 +260,7 @@ class AppState extends ChangeNotifier {
     _timer?.cancel();
     await store.clear();
     await cache.clear();
+    await images.clear();
     _creds = null;
     api.token = null;
     api.operatorToken = null;

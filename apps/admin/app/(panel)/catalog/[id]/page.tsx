@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ActionForm, Submit } from '@/components/ActionForm';
+import { ProductPhoto } from '@/components/ProductPhoto';
 import { api } from '@/lib/api';
 import { ALLERGENS, NUTRIENTS, WEEKDAYS, clock, decigrams, money, percent } from '@/lib/format';
 import { createModifier, createModifierGroup, createMultibuyOffer, createQuantityDiscount, disableMultibuyOffer, disableQuantityDiscount, setModifierActive, updateProductAvailability, updateProductInfo } from '../../actions';
@@ -49,6 +50,7 @@ export default async function ProductInfoPage({ params }: { params: Promise<{ id
           </p>
         </div>
       </div>
+      <ProductPhoto id={p.id} name={p.name} sha256={p.image?.sha256 ?? null} />
       <div className="card" style={{ marginBottom: 16 }}>
         <h2>Disponibilidade</h2>
         <p className="muted" style={{ fontSize: 13 }}>

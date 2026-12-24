@@ -30,6 +30,22 @@ async function clientIp(): Promise<string | null> {
 }
 
 export async function api<T = any>(method: string, path: string, body?: unknown, opts: { token?: string | null; anonymous?: boolean } = {}): Promise<T> {
+  const r = await call(method, path, body === undefined ? undefined : { type: 'application/json', data: JSON.stringify(body) }, opts);
+  const text = await r.text();
+  return (text ? JSON.parse(text) : null) as T;
+}
+
+/** Binary response (product photos). */
+export async function apiBytes(path: string): Promise<ArrayBuffer> {
+  return (await call('GET', path)).arrayBuffer();
+}
+
+/** Uploads a photo as raw bytes. */
+export async function apiPutJpeg<T = any>(path: string, data: ArrayBuffer): Promise<T> {
+  return (await call('PUT', path, { type: 'image/jpeg', data })).json() as Promise<T>;
+}
+
+async function call(method: string, path: string, body?: { type: string; data: string | ArrayBuffer }, opts: { token?: string | null; anonymous?: boolean } = {}): Promise<Response> {
   const token = opts.anonymous ? null : (opts.token ?? (await getSessionToken()));
   if (!opts.anonymous && !token) redirect('/login');
   const ip = await clientIp();
@@ -39,23 +55,23 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
       method,
       cache: 'no-store',
       headers: {
-        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(body ? { 'content-type': body.type } : {}),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
         ...(ip ? { 'x-forwarded-for': ip } : {}),
       },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body?.data,
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
     throw new ApiError(503, 'API_UNAVAILABLE', 'API indisponível');
   }
-  const text = await r.text();
-  const data = text ? JSON.parse(text) : null;
   if (!r.ok) {
+    const text = await r.text();
+    const data = text ? JSON.parse(text) : null;
     if (r.status === 401 && !opts.anonymous) redirect('/login?expired=1');
     throw new ApiError(r.status, data?.error ?? 'ERROR', data?.message);
   }
-  return data as T;
+  return r;
 }
 
 const MESSAGES: Record<string, string> = {
@@ -71,6 +87,7 @@ const MESSAGES: Record<string, string> = {
   UNAUTHENTICATED: 'Credenciais inválidas.',
   INVALID_MFA_CODE: 'Código inválido ou já utilizado.',
   PASSWORD_CHANGE_REQUIRED: 'Troque a senha inicial antes de continuar.',
+  PAYLOAD_TOO_LARGE: 'Arquivo grande demais.',
   API_UNAVAILABLE: 'API indisponível. Tente novamente.',
 };
 export function describe(e: unknown): string {

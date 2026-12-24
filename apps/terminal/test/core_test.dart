@@ -1,10 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:adapter_one_terminal/src/core/api.dart';
 import 'package:adapter_one_terminal/src/core/availability.dart';
 import 'package:adapter_one_terminal/src/core/cart.dart';
 import 'package:adapter_one_terminal/src/core/catalog.dart';
 import 'package:adapter_one_terminal/src/core/money.dart';
+import 'package:adapter_one_terminal/src/core/product_images.dart';
 import 'package:adapter_one_terminal/src/core/product_info.dart';
 import 'package:adapter_one_terminal/src/app_state.dart';
 import 'package:cryptography/cryptography.dart';
@@ -34,6 +37,46 @@ String _payload({int price = 2290, int available = 3}) => jsonEncode({
     });
 
 void main() {
+  test('photos: only bytes matching the signed hash are shown; disk is re-checked; failures do not stop the others; old files removed', () async {
+    expect(Catalog.fromPayload(_payload()).products.single.image, isNull, reason: 'old catalog');
+    expect(ProductImageRef.fromJson({'sha256': '../../x'}), isNull);
+    final root = await Directory.systemTemp.createTemp('adapter-img');
+    addTearDown(() => root.delete(recursive: true));
+    final dir = Directory('${root.path}/p');
+    Future<String> sha(List<int> b) async => (await Sha256().hash(b)).bytes.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+    final good = Uint8List.fromList([1, 2, 3]);
+    final a = await sha(good), forged = await sha([9]), down = await sha([8]);
+    expect(ProductImageRef.fromJson({'sha256': a})!.sha256, a);
+    final asked = <String>[];
+    Future<Uint8List> fetch(String s) async {
+      asked.add(s);
+      if (s == down) throw ApiException(0, 'NETWORK_ERROR');
+      return good;
+    }
+
+    var ready = 0;
+    final store = ProductImageStore(directory: () async => dir);
+    await store.sync({down, forged, a}, fetch, onReady: () => ready++);
+    expect(ready, 1);
+    expect(store.file(ProductImageRef(a))!.readAsBytesSync(), good);
+    expect(store.file(ProductImageRef(forged)), isNull);
+    expect(store.file(ProductImageRef(down)), isNull);
+
+    // Restart: the good file is reused without network; a corrupted one is downloaded again.
+    asked.clear();
+    await ProductImageStore(directory: () async => dir).sync({a}, fetch);
+    expect(asked, isEmpty);
+    File('${dir.path}/$a.jpg').writeAsBytesSync([0]);
+    final again = ProductImageStore(directory: () async => dir);
+    await again.sync({a}, fetch);
+    expect(asked, [a]);
+    expect(again.file(ProductImageRef(a))!.readAsBytesSync(), good);
+
+    await again.sync({}, fetch);
+    expect(again.file(ProductImageRef(a)), isNull);
+    expect(dir.listSync(), isEmpty);
+  });
+
   test('promotions: active window, never above the regular price, lowest wins, old catalogs have none', () {
     expect(Catalog.fromPayload(_payload()).products.single.variants.single.promotions, isEmpty);
     final j = jsonDecode(_payload()) as Map<String, dynamic>;

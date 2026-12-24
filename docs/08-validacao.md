@@ -349,6 +349,32 @@ antes, durante e depois, promoção sem janelas, leitura tolerante). Typecheck e
 **Não validado:** caixa (PDV) e app Windows; comprovante e fiscal (F7). PRICE-007 continua
 `PENDENTE_VALIDACAO_COMERCIAL`.
 
+## Foto do produto — CAT-005 parcial (2026-12-23)
+
+**Implementado:** migration `0019_product_images.sql` (RLS, FK composta, limites em CHECK). `jpeg.ts` confere a estrutura e
+remove metadados e bytes após o fim; `ProductImagesService`; rotas `GET/PUT/DELETE /v1/admin/products/:id/image` e
+`GET /v1/device/product-images/:sha256`. Catálogo assinado com `image` (hash e dimensões). Painel: seção "Foto" com redução no
+navegador e prévia. Terminal: download em segundo plano, conferência do hash, foto no cartão e nas informações do produto.
+Decisões na ADR 0022.
+
+**Testes automáticos:** API 97/97 (4 novos em `product-images.test.ts`: limpeza de EXIF, arquivo cortado em qualquer ponto
+recusado, CMYK e PNG recusados; mesma foto para painel e terminal; troca e remoção; limites de tamanho, dimensão e tipo, com os
+outros corpos ainda em 64 KB; isolamento entre empresas e papéis). Fundação 11/11 e demais pacotes 18/18. Terminal:
+`flutter analyze` sem problemas, `flutter test` 22/22 (1 novo: hash errado, falha de rede, arquivo corrompido, limpeza).
+Typecheck e `next build` sem erros.
+
+**E2E (painel local e moto g 20):** um arquivo que não era imagem foi recusado com mensagem. Uma foto sintética de 3000×2250,
+gravada deitada e com GPS no EXIF, saiu na orientação certa, com 800×600 e 20 KB, sem EXIF, e apareceu no cartão do Classic
+Burger no celular. O teste levou a dois ajustes no cartão: selos sobre a foto e altura menor.
+
+**Pendências anteriores fechadas no moto g 20:** pedido nº 2 com Combo Classic (Classic Burger e Suco, R$ 37,90) e 3
+refrigerantes com "Leve 3, pague 2" (1 grátis): R$ 51,70 no carrinho e no servidor, Pix simulado aprovado, painel com os itens
+do combo e a unidade grátis. **Defeito corrigido:** a busca e a categoria do cliente anterior continuavam na tela depois do
+pagamento ou do abandono; agora voltam ao início.
+
+**Não validado:** foto de uma câmera real, envio pela VPS, app Windows e caixa (PDV). Unidade de medida, também do CAT-005,
+não foi feita. CAT-005 continua `PENDENTE_VALIDACAO_COMERCIAL`.
+
 ## Importação e exportação do catálogo por CSV — CAT-004 (2026-12-23)
 
 **Implementado:** `POST /v1/admin/catalog/import` (`dryRun` para conferir) e `GET /v1/admin/catalog/export`; leitura do CSV

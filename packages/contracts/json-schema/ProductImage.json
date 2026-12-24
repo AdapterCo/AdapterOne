@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 1200
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 1200
+    }
+  },
+  "required": [
+    "sha256",
+    "width",
+    "height"
+  ]
+}

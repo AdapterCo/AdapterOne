@@ -23,7 +23,7 @@ const schemas: Record<string, z.ZodType> = {
   OperatorSignInRequest: C.OperatorSignInRequest, OperatorSession: C.OperatorSession,
   CategoryUpsert: C.CategoryUpsert, ProductCreateRequest: C.ProductCreateRequest, CatalogImportRequest: C.CatalogImportRequest, CatalogImportReport: C.CatalogImportReport, ProductUpdateRequest: C.ProductUpdateRequest,
   PriceSetRequest: C.PriceSetRequest, StockAdjustRequest: C.StockAdjustRequest, CatalogPayload: C.CatalogPayload,
-  Allergen: C.Allergen, Nutrition: C.Nutrition, AvailabilityWindow: C.AvailabilityWindow,
+  ProductImage: C.ProductImage, Allergen: C.Allergen, Nutrition: C.Nutrition, AvailabilityWindow: C.AvailabilityWindow,
   PromotionCreateRequest: C.PromotionCreateRequest, PriceChangeCreateRequest: C.PriceChangeCreateRequest, CatalogModifierGroup: C.CatalogModifierGroup, ModifierGroupCreateRequest: C.ModifierGroupCreateRequest, ModifierCreateRequest: C.ModifierCreateRequest, QuantityDiscountCreateRequest: C.QuantityDiscountCreateRequest, CatalogQuantityDiscount: C.CatalogQuantityDiscount, CatalogPromotion: C.CatalogPromotion,
   SignedCatalog: C.SignedCatalog, QuoteRequest: C.QuoteRequest, Quote: C.Quote, OrderCreateRequest: C.OrderCreateRequest,
   Order: C.Order, Payment: C.Payment, PaymentIntentRequest: C.PaymentIntentRequest, AuditEvent: C.AuditEvent,
@@ -52,6 +52,8 @@ const op = (o: Op) => ({
   responses: { [o.status ?? '200']: o.ok ? { description: 'OK', ...json(o.ok) } : { description: 'OK' }, ...errors },
 });
 const idParam = (name = 'id') => ({ name, in: 'path', required: true, schema: { type: 'string', format: 'uuid' } });
+const jpeg = { 'image/jpeg': { schema: { type: 'string', format: 'binary' } } };
+const jpegOk = { responses: { '200': { description: 'OK', content: jpeg }, ...errors } };
 
 const paths = {
   '/v1/admin/auth/login': { post: op({ summary: 'Password step of admin login (MFA always required next)', security: 'none', body: 'AdminLoginRequest', ok: 'AdminLoginResponse' }) },
@@ -80,6 +82,11 @@ const paths = {
   '/v1/admin/catalog/export': { get: op({ summary: 'Export catalog items as CSV for one branch (?branchId=)', security: 'admin', ok: null }) },
   '/v1/admin/products': { get: op({ summary: 'List products with variants, prices and stock', security: 'admin', ok: null }), post: op({ summary: 'Create product with variants', security: 'admin', body: 'ProductCreateRequest', ok: null, status: '201' }) },
   '/v1/admin/products/{id}': { patch: op({ summary: 'Update product (optimistic version)', security: 'admin', body: 'ProductUpdateRequest', ok: null, params: [idParam()] }) },
+  '/v1/admin/products/{id}/image': {
+    get: { ...op({ summary: 'Product photo', security: 'admin', ok: null, params: [idParam()] }), ...jpegOk },
+    put: { ...op({ summary: 'Set or replace the product photo (OWNER/MANAGER); metadata is removed', security: 'admin', ok: 'ProductImage', params: [idParam()] }), requestBody: { required: true, content: jpeg } },
+    delete: op({ summary: 'Remove the product photo (OWNER/MANAGER)', security: 'admin', ok: null, params: [idParam()] }),
+  },
   '/v1/admin/promotions': { get: op({ summary: 'List promotions not ended more than 30 days ago', security: 'admin', ok: null }), post: op({ summary: 'Create promotional price (OWNER/MANAGER); never above the regular price, no overlap', security: 'admin', body: 'PromotionCreateRequest', ok: null, status: '201' }) },
   '/v1/admin/products/{id}/modifiers': { get: op({ summary: 'Modifier groups and options of a product, inactive included', security: 'admin', ok: null, params: [idParam()] }) },
   '/v1/admin/modifier-groups': { post: op({ summary: 'Create a modifier group for a product (OWNER/MANAGER)', security: 'admin', body: 'ModifierGroupCreateRequest', ok: null, status: '201' }) },
@@ -107,6 +114,7 @@ const paths = {
   '/v1/device/shift/open': { post: op({ summary: 'Open or reuse the current PDV shift', security: 'device', ok: 'Shift', status: '201', params: [operatorHeader] }) },
   '/v1/device/shift/close': { post: op({ summary: 'Close the PDV shift after financial reconciliation', security: 'device', ok: 'Shift', params: [operatorHeader] }) },
   '/v1/catalog': { get: op({ summary: 'Signed catalog snapshot for the device branch', security: 'device', ok: 'SignedCatalog' }) },
+  '/v1/device/product-images/{sha256}': { get: { ...op({ summary: 'Product photo by content hash, as announced in the signed catalog', security: 'device', ok: null, params: [{ name: 'sha256', in: 'path', required: true, schema: { type: 'string', pattern: '^[0-9a-f]{64}$' } }] }), ...jpegOk } },
   '/v1/orders/quote': { post: op({ summary: 'Authoritative price quote', security: 'device', body: 'QuoteRequest', ok: 'Quote', params: [operatorHeader] }) },
   '/v1/orders': { get: op({ summary: 'Active/recent orders of this device', security: 'device', ok: 'Order', params: [operatorHeader] }), post: op({ summary: 'Create order and reserve stock', security: 'device', body: 'OrderCreateRequest', ok: 'Order', status: '201', params: [idem, operatorHeader] }) },
   '/v1/orders/{id}': { get: op({ summary: 'Get order of this device', security: 'device', ok: 'Order', params: [idParam(), operatorHeader] }) },

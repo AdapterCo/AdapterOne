@@ -51,6 +51,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
                       {p.kind === 'COMBO' && <span className="badge" style={{ marginRight: 6 }}>Combo</span>}
                       {catName.get(p.categoryId)}
                       {(p.allergens.length > 0 || p.mayContain.length > 0) && ' · alergênicos declarados'}
+                      {!p.image && ' · sem foto'}
                       {p.nutrition && ' · tabela nutricional'}
                       {p.channels.length === 1 && (p.channels[0] === 'PDV' ? ' · só caixa' : ' · só totem')}
                       {p.availability.length > 0 && ' · horário restrito'}

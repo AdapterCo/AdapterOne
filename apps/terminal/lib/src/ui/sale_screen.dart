@@ -42,6 +42,7 @@ class _SaleScreenState extends State<SaleScreen> {
   static const _featuredKey = '_featured';
   static const _bestKey = '_best';
   static const _promoKey = '_promo';
+  static const _photoHeight = 160.0;
   bool _attract = true;
   bool _largeText = false;
   Timer? _idle;
@@ -74,10 +75,17 @@ class _SaleScreenState extends State<SaleScreen> {
     _idle = Timer(const Duration(seconds: 90), () {
       if (!mounted) return;
       setState(() {
-        cart.clear();
+        _resetSale();
         _attract = true;
       });
     });
+  }
+
+  /// The next customer starts clean: no cart, search or filter left from the previous one.
+  void _resetSale() {
+    cart.clear();
+    _search.clear();
+    _categoryId = null;
   }
 
   /// KSEL-004: a product with option groups opens the chooser first; cancelling adds nothing.
@@ -113,7 +121,7 @@ class _SaleScreenState extends State<SaleScreen> {
 
   void _showInfo(CatalogProduct p, VoidCallback? onAdd) {
     _touch();
-    showDialog<void>(context: context, builder: (_) => ProductInfoDialog(product: p, onAdd: onAdd));
+    showDialog<void>(context: context, builder: (_) => ProductInfoDialog(product: p, photo: s.images.file(p.image), onAdd: onAdd));
   }
 
   void _scan(String code) {
@@ -203,7 +211,7 @@ class _SaleScreenState extends State<SaleScreen> {
     }
     setState(() {
       if (paid == true) {
-        cart.clear();
+        _resetSale();
         _attract = !pdv;
       }
     });
@@ -387,9 +395,11 @@ class _SaleScreenState extends State<SaleScreen> {
     }
     final columns = (width / 240).floor().clamp(1, 5);
     final tiles = [for (final p in products) for (final v in p.variants) (p, v)];
+    // CAT-005: one height for the whole grid; without any photo the cards stay compact.
+    final photos = products.any((p) => p.image != null);
     return GridView.builder(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: columns, mainAxisSpacing: 12, crossAxisSpacing: 12, mainAxisExtent: 200),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: columns, mainAxisSpacing: 12, crossAxisSpacing: 12, mainAxisExtent: photos ? 160 + _photoHeight : 200),
       itemCount: tiles.length,
       itemBuilder: (_, i) {
         final (p, v) = tiles[i];
@@ -406,6 +416,36 @@ class _SaleScreenState extends State<SaleScreen> {
         final extra = [?hours, ?v.happyHourLabelAt(now), ?p.quantityDiscountLabel, ?p.multibuy?.label].join(' · ');
         final price = promo?.priceMinor ?? v.priceMinor;
         final name = p.variants.length > 1 ? '${p.name} · ${v.name}' : p.name;
+        // Over the photo when there is one, else on the first line of the card.
+        final badges = Row(children: [
+        if (!photos) Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(color: Brand.forest100, borderRadius: BorderRadius.circular(12)),
+          alignment: Alignment.center,
+          child: Text(p.name.characters.first.toUpperCase(),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Brand.forest700)),
+        ),
+        if (!photos) const SizedBox(width: 8),
+        // KSEL-008: a real, declared warning is visible before opening the details.
+        if (p.combo) ...[
+          const Pill('Combo', bg: Brand.forest100, fg: Brand.forest700),
+          const SizedBox(width: 4),
+        ],
+        if (p.featured) ...[
+          const Icon(Icons.star_rounded, color: Brand.cautionInk, size: 22, semanticLabel: 'Destaque'),
+          const SizedBox(width: 4),
+        ],
+        if (p.hasAllergenWarning) const Pill('Alergênicos', bg: Brand.cautionBg, fg: Brand.cautionInk, icon: Icons.warning_amber_rounded),
+        const Spacer(),
+        if (p.hasConsumerInfo)
+          IconButton(
+            tooltip: 'Informações de ${p.name}',
+            onPressed: () => _showInfo(p, soldOut || s.offline ? null : () => _add(v, name, p)),
+            style: photos ? IconButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.9)) : null,
+            icon: const Icon(Icons.info_outline, color: Brand.forest700),
+          ),
+        ]);
         return Semantics(
           button: !soldOut && !s.offline,
           enabled: !soldOut && !s.offline,
@@ -414,38 +454,19 @@ class _SaleScreenState extends State<SaleScreen> {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: soldOut || s.offline ? null : () => _add(v, name, p),
-            child: Padding(
+            child: Column(children: [
+              if (photos)
+                SizedBox(
+                  height: _photoHeight,
+                  child: Stack(fit: StackFit.expand, children: [
+                    ProductPhoto(file: s.images.file(p.image), name: p.name),
+                    Positioned(left: 12, right: 8, top: 6, child: badges),
+                  ]),
+                ),
+              Expanded(child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(color: Brand.forest100, borderRadius: BorderRadius.circular(12)),
-                    alignment: Alignment.center,
-                    child: Text(p.name.characters.first.toUpperCase(),
-                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Brand.forest700)),
-                  ),
-                  const SizedBox(width: 8),
-                  // KSEL-008: a real, declared warning is visible before opening the details.
-                  if (p.combo) ...[
-                    const Pill('Combo', bg: Brand.forest100, fg: Brand.forest700),
-                    const SizedBox(width: 4),
-                  ],
-                  if (p.featured) ...[
-                    const Icon(Icons.star_rounded, color: Brand.cautionInk, size: 22, semanticLabel: 'Destaque'),
-                    const SizedBox(width: 4),
-                  ],
-                  if (p.hasAllergenWarning) const Pill('Alergênicos', bg: Brand.cautionBg, fg: Brand.cautionInk, icon: Icons.warning_amber_rounded),
-                  const Spacer(),
-                  if (p.hasConsumerInfo)
-                    IconButton(
-                      tooltip: 'Informações de ${p.name}',
-                      onPressed: () => _showInfo(p, soldOut || s.offline ? null : () => _add(v, name, p)),
-                      icon: const Icon(Icons.info_outline, color: Brand.forest700),
-                    ),
-                ]),
-                const SizedBox(height: 10),
+                if (!photos) ...[badges, const SizedBox(height: 10)],
                 Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
                 Text(p.description, maxLines: extra.isEmpty ? 2 : 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Brand.ink600, fontSize: 13)),
                 if (extra.isNotEmpty)
@@ -473,7 +494,8 @@ class _SaleScreenState extends State<SaleScreen> {
                       : const Icon(Icons.add_circle, color: Brand.amber500, size: 32),
                 ]),
               ]),
-            ),
+            )),
+            ]),
           ),
           ),
         );

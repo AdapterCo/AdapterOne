@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -67,6 +68,27 @@ class ApiClient {
       throw ApiException(res.statusCode, (map['error'] as String?) ?? 'HTTP_${res.statusCode}', map['message'] as String?);
     }
     return data;
+  }
+
+  /// Binary download (product photos), with the same single token renewal.
+  Future<Uint8List> getBytes(String path, {bool retried = false}) async {
+    final http.Response res;
+    try {
+      final req = http.Request('GET', Uri.parse('$_base$path'));
+      if (token != null) req.headers['authorization'] = 'Bearer $token';
+      res = await http.Response.fromStream(await _http.send(req).timeout(_timeout)).timeout(_timeout);
+    } catch (_) {
+      throw ApiException(0, 'NETWORK_ERROR');
+    }
+    if (res.statusCode == 401 && !retried && refresher != null) {
+      final fresh = await refresher!();
+      if (fresh != null) {
+        token = fresh;
+        return getBytes(path, retried: true);
+      }
+    }
+    if (res.statusCode != 200) throw ApiException(res.statusCode, 'HTTP_${res.statusCode}');
+    return res.bodyBytes;
   }
 
   Future<dynamic> get(String path) => send('GET', path);

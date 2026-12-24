@@ -423,6 +423,14 @@ export const MultibuyOfferCreateRequest = z.strictObject({
   payQuantity: z.int().min(1).max(19),
 }).refine(v => v.payQuantity < v.buyQuantity, { message: 'payQuantity must be less than buyQuantity', path: ['payQuantity'] });
 export const CatalogMultibuy = z.object({ buyQuantity: z.int(), payQuantity: z.int() });
+/** CAT-005: limits of a product photo (JPEG). The panel resizes before sending; the API enforces them. */
+export const PRODUCT_IMAGE = { maxBytes: 200 * 1024, minSide: 100, maxSide: 1200 } as const;
+/** The file is fetched by hash from /v1/device/product-images/{sha256} and must match it. */
+export const ProductImage = z.object({
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  width: z.int().min(PRODUCT_IMAGE.minSide).max(PRODUCT_IMAGE.maxSide),
+  height: z.int().min(PRODUCT_IMAGE.minSide).max(PRODUCT_IMAGE.maxSide),
+});
 export const CatalogProduct = z.object({
   id: Uuid, categoryId: Uuid, name: z.string(), description: z.string(),
   /** KSEL-006: COMBO = choose components in the option groups; its variants' `available` derives from them. */
@@ -437,6 +445,8 @@ export const CatalogProduct = z.object({
   quantityDiscounts: z.array(CatalogQuantityDiscount).max(5),
   /** PRICE-006: active offer or null. Never together with quantityDiscounts on the same product. */
   multibuy: CatalogMultibuy.nullable(),
+  /** CAT-005: null = no photo. */
+  image: ProductImage.nullable(),
   variants: z.array(CatalogVariant),
 });
 export const CatalogPayload = z.object({
