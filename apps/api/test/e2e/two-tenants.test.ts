@@ -92,7 +92,7 @@ test('admins of B cannot see or change A objects', async () => {
   const devices = await a.http('GET', '/v1/admin/devices', { token: B.admin });
   assert.ok(devices.body.every((d: { id: string }) => d.id !== A.kiosk.id && d.id !== A.pdv.id));
   const orders = await a.http('GET', '/v1/admin/orders', { token: B.admin });
-  assert.ok(orders.body.every((o: { deviceId: string }) => o.deviceId !== A.kiosk.id));
+  assert.ok(orders.body.orders.every((o: { deviceId: string }) => o.deviceId !== A.kiosk.id));
   const audit = await a.http('GET', '/v1/admin/audit', { token: B.admin });
   assert.ok(audit.body.length > 0);
   assert.ok(audit.body.every((e: { entityId: string | null }) => e.entityId !== A.kiosk.id));

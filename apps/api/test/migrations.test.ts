@@ -35,6 +35,7 @@ const FROZEN: Record<string, string> = {
   '0025_related_products.sql': 'd3d0c4285b58637043ccddb3682d2c369ebd71f6b0614b2b998df73ef6a9aba3',
   '0026_business_details.sql': 'a5bc4f305f4cc447e99d0a28c0c4552a89c1795ffbdf5c209e7ad70973df23a9',
   '0027_incident_resolution.sql': 'eef3a0415580f6d8388b7d50b57e1e4e413e50f910ceb2f7b9d1177268b47f50',
+  '0028_order_search_indexes.sql': '18ee3300205a4727f1290108cd5113fb7bb07c6cfa306a84635facb1f1ce567f',
 };
 
 const dir = fileURLToPath(new URL('../../migrations/', import.meta.url));

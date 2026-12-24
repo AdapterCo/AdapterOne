@@ -93,7 +93,7 @@ code, .mono { font-family: var(--mono); font-size: 0.92em; }
   display: flex; align-items: center; gap: 10px;
 }
 .nav a:hover { background: var(--forest-700); text-decoration: none; color: var(--cream-50); }
-.nav a[aria-current="page"] { background: var(--cream-100); color: var(--forest-900); }
+.nav a[aria-current] { background: var(--cream-100); color: var(--forest-900); }
 .nav .dot { width: 6px; height: 6px; border-radius: 3px; background: currentColor; opacity: .55; }
 .sidebar .notice { margin: auto 0 0; padding: 16px 12px 0; font-size: 13px; color: var(--forest-100); }
 .sidebar .notice a { color: var(--brand-accent); display: flex; align-items: center; }

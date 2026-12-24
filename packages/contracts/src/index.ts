@@ -640,6 +640,23 @@ export const Order = z.object({
   items: z.array(OrderItem), payments: z.array(Payment), acknowledged: z.boolean(),
   createdAt: IsoDateTime, updatedAt: IsoDateTime,
 });
+/** One Manager order search. Dates are business days of each store; `before` is the last order of the previous page. */
+export const AdminOrdersQuery = z.strictObject({
+  branchId: Uuid.optional(), status: OrderStatus.optional(), channel: DeviceMode.optional(),
+  from: z.iso.date().optional(), to: z.iso.date().optional(),
+  number: z.string().regex(/^[1-9]\d{0,8}$/).transform(Number).optional(),
+  before: Uuid.optional(), limit: z.string().regex(/^([1-9]|[1-4]\d|50)$/).transform(Number).optional(),
+}).refine(q => !q.from || !q.to || q.from <= q.to, { path: ['to'], message: 'Must not be before "from"' });
+export const AdminOrders = z.object({ orders: z.array(Order).max(50), hasMore: z.boolean() });
+/** One order for One Manager: snapshot, who sold it and everything that happened to it, oldest first. */
+export const AdminOrderDetail = Order.extend({
+  branchName: z.string(), timezone: z.string(), deviceName: z.string(), operatorName: z.string().nullable(), shiftId: Uuid.nullable(),
+  incidents: z.array(z.object({ id: Uuid, kind: z.string(), status: z.enum(['OPEN', 'RESOLVED']) })),
+  timeline: z.array(z.object({
+    id: Uuid, action: z.string(), actorType: z.enum(['USER', 'DEVICE', 'OPERATOR', 'SYSTEM']), actorName: z.string().nullable(),
+    detail: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])), createdAt: IsoDateTime,
+  })),
+});
 /** POS-012: the signed-in operator's own sales in the branch, one business day at a time (today and the 30 days before). */
 export const OperatorSalesQuery = z.strictObject({
   date: z.iso.date().optional(),
@@ -739,6 +756,7 @@ export type MemberUpdateRequest = z.infer<typeof MemberUpdateRequest>;
 export type SimulationScenario = z.infer<typeof SimulationScenario>;
 export type AuditEvent = z.infer<typeof AuditEvent>;
 export type ApiError = z.infer<typeof ApiError>;
+export type AdminOrdersQuery = z.infer<typeof AdminOrdersQuery>;
 export type OperatorSalesQuery = z.infer<typeof OperatorSalesQuery>;
 export type SuspendSaleRequest = z.infer<typeof SuspendSaleRequest>;
 export type ErrorCode = z.infer<typeof ErrorCode>;

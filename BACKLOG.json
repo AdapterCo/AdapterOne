@@ -145,8 +145,10 @@
           "phase": "F2",
           "module": "One Core / Manager",
           "status": "EM_IMPLEMENTACAO",
-          "note": "O dia segue o fuso da loja; o painel exibe horários sempre no de Brasília",
+          "note": "O dia segue o fuso da loja; no painel, só Pedidos mostra o horário no fuso dela, o resto usa o de Brasília",
           "evidence": [
+            "apps/api/test/admin-orders.test.ts",
+            "docs/adr/0033-busca-e-detalhe-de-pedidos.md",
             "apps/api/test/incidents.test.ts",
             "docs/adr/0031-encerramento-de-incidentes.md",
             "PROGRESSO-ADAPTER-ONE.md",
@@ -894,6 +896,8 @@
           "module": "One Pay",
           "status": "IMPLEMENTADO_AGUARDANDO_ACEITE",
           "evidence": [
+            "apps/api/test/admin-orders.test.ts",
+            "docs/adr/0033-busca-e-detalhe-de-pedidos.md",
             "docs/12-auditoria-conformidade.md"
           ]
         },
@@ -3110,8 +3114,10 @@
           "phase": "F2",
           "module": "One Guard",
           "status": "EM_IMPLEMENTACAO",
-          "note": "Tela mostra códigos, não nomes nem detalhes",
+          "note": "Pedido mostra o histórico com nomes; a tela Auditoria ainda mostra códigos",
           "evidence": [
+            "apps/api/test/admin-orders.test.ts",
+            "docs/adr/0033-busca-e-detalhe-de-pedidos.md",
             "docs/12-auditoria-conformidade.md"
           ]
         },

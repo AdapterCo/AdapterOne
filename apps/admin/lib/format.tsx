@@ -3,7 +3,12 @@ const dt = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'sh
 
 /** Money is always integer minor units (centavos) end to end; formatting happens only here. */
 export const money = (minor: number | null | undefined) => (typeof minor === 'number' ? brl.format(minor / 100) : '—');
-export const when = (iso: string | null | undefined) => (iso ? dt.format(new Date(iso)) : '—');
+export const when = (iso: string | null | undefined, timeZone?: string) => {
+  if (!iso) return '—';
+  return (timeZone ? new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone }) : dt).format(new Date(iso));
+};
+/** "2026-12-24" → "24/12/2026", with no time zone involved. */
+export const day = (d: string) => d.split('-').reverse().join('/');
 
 /** Parses "22,90" / "22.90" / "22" (reais) into integer centavos. */
 export function parseMoney(input: string): number | null {
@@ -83,6 +88,8 @@ export const PAYMENT_STATUS: Record<string, [string, string]> = {
   CONFIRMATION_PENDING: ['Confirmação pendente', 'warn'], CONFIRMED: ['Confirmado', 'ok'], DECLINED: ['Recusado', ''],
   CANCELLED: ['Cancelado', ''], UNKNOWN: ['Desconhecido', 'bad'], REVERSAL_PENDING: ['Estorno pendente', 'warn'], REVERSED: ['Estornado', ''],
 };
+export const METHOD: Record<string, string> = { PIX: 'Pix', DEBIT: 'Débito', CREDIT: 'Crédito' };
+export const CHANNEL: Record<string, string> = { KIOSK: 'One Kiosk', PDV: 'One POS' };
 export const ROLE: Record<string, string> = { OWNER: 'Proprietário', MANAGER: 'Gerente', SUPERVISOR: 'Supervisor' };
 
 export function Badge({ map, value }: { map: Record<string, [string, string]>; value: string }) {

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { OperatorSalesQuery, QuoteRequest } from '@adapter/contracts';
+import type { AdminOrdersQuery, OperatorSalesQuery, QuoteRequest } from '@adapter/contracts';
 import { AuditService, type Actor } from '../audit/audit.service.js';
 import { applyDuePriceChanges } from '../catalog/price-changes.js';
 import type { DevicePrincipal, TenantAdmin } from '../auth/principal.js';
@@ -39,6 +39,9 @@ export const paymentView = (x: Record<string, any>) => ({
   providerReference: x.provider_reference, resultCode: x.result_code, simulated: x.simulated,
   createdAt: (x.created_at as Date).toISOString(), updatedAt: (x.updated_at as Date).toISOString(),
 });
+
+const ADMIN_PAGE = 50;
+const TIMELINE_KEYS = new Set(['from', 'to', 'method', 'amountMinor', 'reason', 'resultCode', 'kind', 'status']);
 
 @Injectable()
 export class OrdersService {
@@ -574,24 +577,69 @@ export class OrdersService {
       const r = (await c.query(
         `SELECT count(*)::int AS paid, COALESCE(sum(o.total_minor), 0)::float8 AS revenue,
            (SELECT count(*)::int FROM incidents i LEFT JOIN orders io ON io.tenant_id = i.tenant_id AND io.id = i.order_id
-             WHERE i.status = 'OPEN' AND ($1::uuid IS NULL OR io.branch_id = $1)) AS incidents
+             WHERE i.status = 'OPEN' AND ($1::uuid IS NULL OR io.branch_id = $1)) AS incidents,
+           EXISTS (SELECT 1 FROM payments WHERE simulated) AS simulated
          FROM orders o JOIN branches b ON b.tenant_id = o.tenant_id AND b.id = o.branch_id
          WHERE o.status = 'PAID' AND o.business_date = (now() AT TIME ZONE b.timezone)::date
            AND ($1::uuid IS NULL OR o.branch_id = $1)`, [branchId ?? null])).rows[0];
       return {
         paidOrders: r.paid as number, revenueMinor: r.revenue as number,
         averageTicketMinor: r.paid ? Math.round(r.revenue / r.paid) : null, openIncidents: r.incidents as number,
+        hasSimulatedPayments: r.simulated as boolean,
       };
     });
   }
 
-  async adminList(p: TenantAdmin, status?: string, branchId?: string) {
+  /** Newest first. Pages continue after the last order seen, so sales made meanwhile neither repeat nor hide rows. */
+  async adminList(p: TenantAdmin, q: AdminOrdersQuery) {
+    const limit = q.limit ?? ADMIN_PAGE;
     return this.db.tx({ tenantId: p.tenantId }, async c => {
       const rows = (await c.query(
-        `SELECT * FROM orders WHERE ($1::text IS NULL OR status = $1) AND ($2::uuid IS NULL OR branch_id = $2) ORDER BY created_at DESC LIMIT 200`, [status ?? null, branchId ?? null])).rows;
-      const out = [];
-      for (const o of rows) out.push(await this.view(c, o));
-      return out;
+        `SELECT * FROM orders o
+         WHERE ($1::uuid IS NULL OR branch_id = $1) AND ($2::text IS NULL OR status = $2) AND ($3::text IS NULL OR channel = $3)
+           AND ($4::date IS NULL OR business_date >= $4) AND ($5::date IS NULL OR business_date <= $5) AND ($6::int IS NULL OR service_number = $6)
+           AND ($7::uuid IS NULL OR (created_at, id) < (SELECT b.created_at, b.id FROM orders b WHERE b.id = $7))
+         ORDER BY created_at DESC, id DESC LIMIT ${limit + 1}`,
+        [q.branchId ?? null, q.status ?? null, q.channel ?? null, q.from ?? null, q.to ?? null, q.number ?? null, q.before ?? null])).rows;
+      const orders = [];
+      for (const o of rows.slice(0, limit)) orders.push(await this.view(c, o));
+      return { orders, hasMore: rows.length > limit };
+    });
+  }
+
+  /** The order as sold plus its history, read from the audit trail (only the allowlisted details below leave the API). */
+  async adminGet(p: TenantAdmin, id: string) {
+    return this.db.tx({ tenantId: p.tenantId }, async c => {
+      const o = (await c.query(
+        `SELECT o.*, b.name AS branch_name, b.timezone, d.name AS device_name, op.name AS operator_name
+         FROM orders o
+         JOIN branches b ON b.tenant_id = o.tenant_id AND b.id = o.branch_id
+         JOIN devices d ON d.tenant_id = o.tenant_id AND d.id = o.device_id
+         LEFT JOIN operators op ON op.tenant_id = o.tenant_id AND op.id = o.operator_id
+         WHERE o.id = $1`, [id])).rows[0];
+      if (!o) throw notFound();
+      const incidents = (await c.query('SELECT id, kind, status FROM incidents WHERE order_id = $1 ORDER BY created_at', [id])).rows;
+      const events = (await c.query(
+        `SELECT e.id, e.action, e.actor_type, e.detail, e.created_at, COALESCE(u.name, op.name, d.name) AS actor_name
+         FROM audit_events e
+         LEFT JOIN users u ON e.actor_type = 'USER' AND u.id = e.actor_id
+         LEFT JOIN operators op ON e.actor_type = 'OPERATOR' AND op.tenant_id = e.tenant_id AND op.id = e.actor_id
+         LEFT JOIN devices d ON e.actor_type = 'DEVICE' AND d.tenant_id = e.tenant_id AND d.id = e.actor_id
+         WHERE e.entity_id = $1
+            OR e.entity_id IN (SELECT id FROM payments WHERE order_id = $1)
+            OR e.entity_id IN (SELECT id FROM incidents WHERE order_id = $1)
+         ORDER BY e.created_at, e.id LIMIT 200`, [id])).rows;
+      return {
+        ...(await this.view(c, o)),
+        branchName: o.branch_name as string, timezone: o.timezone as string, deviceName: o.device_name as string,
+        operatorName: (o.operator_name as string | null) ?? null, shiftId: (o.shift_id as string | null) ?? null,
+        incidents: incidents.map(i => ({ id: i.id as string, kind: i.kind as string, status: i.status as string })),
+        timeline: events.map(e => ({
+          id: e.id as string, action: e.action as string, actorType: e.actor_type as string, actorName: (e.actor_name as string | null) ?? null,
+          detail: Object.fromEntries(Object.entries(e.detail as Record<string, unknown>).filter(([k]) => TIMELINE_KEYS.has(k))),
+          createdAt: (e.created_at as Date).toISOString(),
+        })),
+      };
     });
   }
 }

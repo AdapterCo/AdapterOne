@@ -16,7 +16,7 @@ after(async () => { await a.close(); });
 const get = async (path: string, branchId?: string, token = A.admin) => {
   const r = await a.http('GET', `/v1/admin/${path}${branchId ? `?branchId=${branchId}` : ''}`, { token });
   assert.equal(r.status, 200, path);
-  return r.body;
+  return path === 'orders' ? r.body.orders : r.body;
 };
 const post = async (path: string, body: unknown) => {
   const r = await a.http('POST', `/v1/admin/${path}`, { token: A.admin, body });
@@ -43,7 +43,7 @@ test('each listing and the overview show only the chosen store', async () => {
   assert.equal(all.length, 3);
   assert.equal((await get('orders', A.branchId)).length, 2);
   assert.deepEqual((await get('orders', second)).map((o: any) => o.branchId), [second]);
-  assert.equal((await a.http('GET', `/v1/admin/orders?branchId=${second}&status=PAYMENT_UNKNOWN`, { token: A.admin })).body.length, 0);
+  assert.equal((await a.http('GET', `/v1/admin/orders?branchId=${second}&status=PAYMENT_UNKNOWN`, { token: A.admin })).body.orders.length, 0);
 
   const [t, t1, t2] = [await get('overview'), await get('overview', A.branchId), await get('overview', second)];
   assert.equal(t.paidOrders, 2);
@@ -78,10 +78,11 @@ test('promotions and scheduled prices follow the store', async () => {
 });
 
 test("another company's store returns nothing, and a malformed id is refused", async () => {
-  for (const path of ['orders', 'incidents', 'devices', 'shifts', 'promotions', 'price-changes']) {
+  for (const path of ['incidents', 'devices', 'shifts', 'promotions', 'price-changes']) {
     assert.equal((await get(path, B.branchId)).length, 0, path);
     assert.equal((await a.http('GET', `/v1/admin/${path}?branchId=x`, { token: A.admin })).status, 404, path);
   }
+  assert.equal((await get('orders', B.branchId)).length, 0);
   assert.equal((await get('overview', B.branchId)).paidOrders, 0);
   assert.equal((await get('devices', second, B.admin)).length, 0);
 });

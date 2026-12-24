@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Req, StreamableFile, UseGuards } from '@nestjs/common';
 import {
-  BranchCreateRequest, BranchHoursRequest, BranchUpdateRequest, CompanyUpdateRequest, CatalogImportRequest, CategoryUpdateRequest, CategoryUpsert, VariantCreateRequest, VariantUpdateRequest, CouponCreateRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, IncidentResolveRequest, MemberInviteRequest, MemberUpdateRequest, OperatorCreateRequest, OrderStatus,
+  BranchCreateRequest, BranchHoursRequest, BranchUpdateRequest, CompanyUpdateRequest, CatalogImportRequest, CategoryUpdateRequest, CategoryUpsert, VariantCreateRequest, VariantUpdateRequest, CouponCreateRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, IncidentResolveRequest, MemberInviteRequest, MemberUpdateRequest, OperatorCreateRequest,
+  AdminOrdersQuery,
   ModifierCreateRequest, ModifierGroupCreateRequest, MultibuyOfferCreateRequest, QuantityDiscountCreateRequest, PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import type { FastifyRequest } from 'fastify';
@@ -329,9 +330,10 @@ export class AdminController {
   }
 
   @Get('orders') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
-  listOrders(@Principal() p: TenantAdmin, @Query('status') status?: string, @Query('branchId') branchId?: string) {
-    return this.orders.adminList(p, status ? parse(OrderStatus, status) : undefined, branchFilter(branchId));
-  }
+  listOrders(@Principal() p: TenantAdmin, @Query() q: unknown) { return this.orders.adminList(p, parse(AdminOrdersQuery, q)); }
+
+  @Get('orders/:id') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
+  getOrder(@Principal() p: TenantAdmin, @Param('id') id: string) { return this.orders.adminGet(p, uuidParam(id)); }
 
   @Post('payments/:id/query') @HttpCode(200) @Roles('OWNER', 'MANAGER', 'SUPERVISOR')
   queryPayment(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {

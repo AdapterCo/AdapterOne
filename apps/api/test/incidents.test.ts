@@ -60,7 +60,7 @@ test('late payment: closed once, with a note, by an owner or manager of the same
 
 test('overview: every paid order of the store day, not of the UTC day, and only of the company', async () => {
   const get = async (T: typeof A) => (await a.http('GET', '/v1/admin/overview', { token: T.admin })).body;
-  assert.deepEqual(await get(B), { paidOrders: 0, revenueMinor: 0, averageTicketMinor: null, openIncidents: 0 });
+  assert.deepEqual(await get(B), { paidOrders: 0, revenueMinor: 0, averageTicketMinor: null, openIncidents: 0, hasSimulatedPayments: false });
   const one = await sale(B, 'O1', 'approved');
   await sale(B, 'O2', 'approved');
   await sale(B, 'O3', 'declined');

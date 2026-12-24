@@ -105,7 +105,7 @@ Antes de implementar:
 
 Status e evidência por requisito: `BACKLOG.json`. Visão geral e divergências: `docs/12-auditoria-conformidade.md`.
 
-1. **Fechar a F2:** itens parciais do Manager (listas com filtro e paginação, auditoria legível),
+1. **Fechar a F2:** itens parciais do Manager (demais listas com filtro e paginação, auditoria legível),
    perfis e acesso por loja, versão de configuração dos terminais.
 2. **Fechar a F3:** conferência de turno (SHIFT-003 a 005), desconto manual autorizado, tema e mídia do Kiosk, impressão.
 3. **F5, One Kitchen:** consome os eventos de pedido pago (outbox). Não depende de terceiros.
@@ -222,6 +222,7 @@ Status e evidência por requisito: `BACKLOG.json`. Visão geral e divergências:
 | 2026-12-24 | Claude | Dados cadastrais da empresa e das lojas | F2; MORG-001, MORG-003 (só cadastro das lojas) | `0026_business_details.sql`, `company.service.ts`, contracts, `company.test.ts`, `branches/page.tsx`, `BusinessFields.tsx`, ADR 0030 | Proprietário edita nomes, CNPJ, contato e endereço; API 126/126 (5 novos); contracts 7/7 (1 novo) | Validado no painel local e no moto g 20 |
 | 2026-12-24 | Claude | Correções da auditoria de conformidade | F2/F4; PAY-016 (parcial), ANA-001 (parcial), PLAT-011 (parcial), KEND-011, PLAT-007, INF-005 (parcial) | `0027_incident_resolution.sql`, `payments.service.ts`, `orders.service.ts`, `incidents.test.ts`, `incidents/page.tsx`, `page.tsx`, `sale_screen.dart`, `theme.dart`, `globals.css`, runner Windows, `ci.yml`, `BACKLOG.json`, ADR 0031 | API 129/129; terminal 44/44; painel 2/2; E2E no painel local e app Windows aberto sem perder a ativação | Implementado localmente; CI no GitHub e VPS não conferidos |
 | 2026-12-24 | Claude | One Manager: menu em grupos, barra superior e seletor de loja | F2; MORG-005 (parcial) | `branch-filter.test.ts`, `admin.controller.ts`, serviços de listagem, `Shell.tsx`, `Nav.tsx`, `lib/nav.mjs`, `lib/branch.ts`, `lib/session.ts`, `globals.css`, ADR 0032 | API 133/133; painel 4/4; pacotes 19/19; fundação 11/11; conferido no navegador em 1024 e 375 px | Implementado localmente; VPS não conferida |
+| 2026-12-24 | Claude | One Manager: busca, páginas e detalhe de pedidos | F2; PLAT-011 (parcial), GUAUD-001 (parcial), PAY-002 | `0028_order_search_indexes.sql`, `orders.service.ts`, `admin-orders.test.ts`, `orders/page.tsx`, `orders/[id]/page.tsx`, `lib/order-filter.mjs`, ADR 0033 | API 136/136; painel 6/6; pacotes 19/19; fundação 11/11; conferido no navegador em 1024 e 375 px | Implementado localmente; VPS não conferida |
 
 ## Decisões pendentes / bloqueios externos
 

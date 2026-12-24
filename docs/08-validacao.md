@@ -687,3 +687,19 @@ Dispositivos, Catálogo e Visão geral, continuou valendo entre as páginas e ve
 com foco e Esc, e saída limpando os cookies conferidas.
 
 **Não validado:** VPS, leitor de tela, zoom de 200% e navegadores além do Chromium.
+
+## One Manager: busca, páginas e detalhe de pedidos (2026-12-24)
+
+**Implementado:** migration `0028_order_search_indexes.sql` (só índices); `GET /v1/admin/orders` com período, canal, status, número e páginas
+de 50; `GET /v1/admin/orders/:id` com itens, pagamentos, incidentes e histórico; telas correspondentes. Decisões na ADR 0033.
+
+**Testes executados:** API 136/136 (3 novos: páginas sem repetir nem pular com venda no meio; filtros e valores inválidos; detalhe, histórico
+e isolamento entre empresas). Na rodada completa falhou um teste antigo da Visão geral, que não esperava o campo novo; foi corrigido e
+repetido isoladamente. Painel 6/6 (2 novos), typecheck e build sem erros; contracts 7/7; payment-adapters 5/5; peripheral-adapters 4/4; simulador 3/3; fundação 11/11. O app não
+mudou e não foi testado de novo.
+
+**No navegador (local, 1024 e 375 px):** filtro por canal, status e número; período invertido corrigido; continuação a partir de um pedido;
+detalhe de uma venda do caixa com histórico; pedido inexistente.
+
+**Não validado:** o link "Pedidos mais antigos" na tela (o banco local tem menos de 50 pedidos; a API foi testada), "Consultar
+provedor" a partir do detalhe, e a VPS.

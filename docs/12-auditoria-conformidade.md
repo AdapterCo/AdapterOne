@@ -76,7 +76,7 @@ problemas), painel 2/2, fundação 11/11, contracts 7/7, payment-adapters 5/5, p
 - **Manager:** menu em grupos, barra superior, seletor de loja e gaveta no celular entregues em 2026-12-24 (ADR 0032). Faltam busca e
   alertas na barra superior.
 - **Visão geral:** sem período, gráfico de vendas, divisão por meio de pagamento e alerta de estoque baixo.
-- **Listas:** sem busca por período, loja ou canal em Pedidos; sem paginação; pedido sem página de detalhe.
+- **Listas:** Pedidos tem filtros, páginas e detalhe desde 2026-12-24 (ADR 0033); as outras listas continuam sem busca e sem paginação.
 - **Confirmações:** usam a janela padrão do navegador, sem mostrar valor e consequência em diálogo próprio.
 - **Kiosk:** mostra selos técnicos ("ONLINE", "PERIFÉRICOS PENDENTES") ao consumidor; não usa o fundo próprio do Kiosk; sem tema da loja,
   mídia ou idioma.
@@ -99,7 +99,7 @@ problemas), painel 2/2, fundação 11/11, contracts 7/7, payment-adapters 5/5, p
 | PLAT-008 | Aplicações Flutter Windows e Android, com painel Next.js e API NestJS. | Implementado | Windows e Android em versão de teste, painel e API |
 | PLAT-009 | Recebimento financeiro direto no estabelecimento, não custódia Adapter Co; mensalidade SaaS independente das vendas. | Depende de terceiros | Depende do credenciamento com o provedor |
 | PLAT-010 | Configuração multiunidade, configurações por canal e regras específicas de segmento. | Parcial | Horário, preço e canal por loja; sem regras por segmento |
-| PLAT-011 | Suporte PT-BR, internacionalização futura, valores BRL em centavos inteiros, data UTC e apresentação no fuso da filial. | Parcial | O dia segue o fuso da loja; o painel exibe horários sempre no de Brasília |
+| PLAT-011 | Suporte PT-BR, internacionalização futura, valores BRL em centavos inteiros, data UTC e apresentação no fuso da filial. | Parcial | O dia segue o fuso da loja; no painel, só Pedidos mostra o horário no fuso dela, o resto usa o de Brasília |
 | PLAT-012 | Nenhum ESP32, MQTT, GPIO, relé, sensor de máquina ou firmware de acionamento. | Implementado | Nenhum uso no código |
 
 ### KUI — Kiosk: interface e experiência (F3)
@@ -537,7 +537,7 @@ problemas), painel 2/2, fundação 11/11, contracts 7/7, payment-adapters 5/5, p
 
 | ID | Requisito | Situação | Observação |
 |---|---|---|---|
-| GUAUD-001 | Logs de acesso e operações, histórico com usuário/dispositivo/data e correlação. | Parcial | Tela mostra códigos, não nomes nem detalhes |
+| GUAUD-001 | Logs de acesso e operações, histórico com usuário/dispositivo/data e correlação. | Parcial | Pedido mostra o histórico com nomes; a tela Auditoria ainda mostra códigos |
 | GUAUD-002 | Auditoria financeira, de estoque e administrativa. | Implementado |  |
 | GUAUD-003 | SAST, DAST, SCA, detecção de segredos e SBOM. | Parcial | Dependências e segredos no CI; sem SAST, DAST ou SBOM |
 | GUAUD-004 | Testes de segurança, revisão independente e gestão de vulnerabilidades. | Parcial | Testes próprios; sem revisão independente |

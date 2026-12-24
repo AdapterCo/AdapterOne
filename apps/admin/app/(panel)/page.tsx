@@ -5,13 +5,12 @@ import { Badge, money, ORDER_STATUS, when } from '@/lib/format';
 
 export default async function Dashboard() {
   const { branches, branchId, query } = await branchScope();
-  const [today, orders, devices] = await Promise.all([
+  const [today, { orders }, devices] = await Promise.all([
     api<any>('GET', `/v1/admin/overview${query}`),
-    api<any[]>('GET', `/v1/admin/orders${query}`),
+    api<{ orders: any[] }>('GET', `/v1/admin/orders${query}${query ? '&' : '?'}limit=8`),
     api<any[]>('GET', `/v1/admin/devices${query}`),
   ]);
   const online = devices.filter(d => d.status === 'ACTIVE' && d.lastSeenAt && Date.now() - Date.parse(d.lastSeenAt) < 5 * 60_000);
-  const simulated = orders.some(o => o.payments.some((p: any) => p.simulated));
   const names = new Map(branches.map(b => [b.id, b.name]));
   const showStore = !branchId && branches.length > 1;
   return (
@@ -23,7 +22,7 @@ export default async function Dashboard() {
           <p>Vendas pagas, dispositivos ativos e pendências financeiras. “Hoje” segue o dia de cada loja.</p>
         </div>
       </div>
-      {simulated && <p className="note" style={{ marginBottom: 16 }}>Ambiente com pagamentos <b>simulados</b>: nenhum valor real foi movimentado.</p>}
+      {today.hasSimulatedPayments && <p className="note" style={{ marginBottom: 16 }}>Ambiente com pagamentos <b>simulados</b>: nenhum valor real foi movimentado.</p>}
       <div className="grid grid-4">
         <div className="card stat"><div className="label">Pedidos pagos hoje</div><div className="value">{today.paidOrders}</div></div>
         <div className="card stat"><div className="label">Receita hoje</div><div className="value">{money(today.revenueMinor)}</div></div>
@@ -38,9 +37,9 @@ export default async function Dashboard() {
         <table>
           <thead><tr><th>Senha</th><th>Canal</th><th>Status</th><th className="num">Total</th><th>Criado</th></tr></thead>
           <tbody>
-            {orders.slice(0, 8).map(o => (
+            {orders.map(o => (
               <tr key={o.id}>
-                <td className="num"><b>{o.serviceNumber}</b></td>
+                <td className="num"><Link href={`/orders/${o.id}`}><b>{o.serviceNumber}</b></Link></td>
                 <td>{o.channel === 'PDV' ? 'One POS' : 'One Kiosk'}{showStore && <div className="muted" style={{ fontSize: 12 }}>{names.get(o.branchId)}</div>}</td>
                 <td><Badge map={ORDER_STATUS} value={o.status} /></td>
                 <td className="num">{money(o.totalMinor)}</td>
