@@ -92,6 +92,8 @@ bash infra/scripts/deploy.sh                  # build, migrations, subida e veri
 bash infra/scripts/provision.sh --tenant "Nome da empresa" --email dono@empresa.com.br --name "Nome do responsável"
 ```
 
+Gerentes e supervisores não são criados aqui: o proprietário convida cada um em **Equipe**, no painel (ADR 0028).
+
 O `provision.sh` mostra **uma única vez** a senha inicial, a URI `otpauth://` e a chave do MFA (só as letras e números,
 para digitar no aplicativo). Cadastre na hora: no Google Authenticator, **+ → Inserir chave de configuração** e cole só
 a chave; ou gere um QR no terminal com `qrencode -t ansiutf8 '<URI>'`. Nunca envie print ou texto com a senha, a URI ou

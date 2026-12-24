@@ -1,17 +1,29 @@
 import { Body, Controller, Get, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
 import {
   AdminLoginRequest, AdminMfaRotationConfirmRequest, AdminMfaRotationStartRequest, AdminMfaVerifyRequest,
-  AdminPasswordChangeRequest, SelectTenantRequest,
+  AdminPasswordChangeRequest, InviteAcceptRequest, InviteStartRequest, SelectTenantRequest,
 } from '@adapter/contracts';
 import type { FastifyRequest } from 'fastify';
 import { parse } from '../common/validation.js';
+import { TeamService } from '../team/team.service.js';
 import { AdminAuthService } from './admin-auth.service.js';
 import { AdminGuard } from './guards.js';
 import { AllowPendingPasswordChange, Principal, type AdminPrincipal } from './principal.js';
 
 @Controller('v1/admin/auth')
 export class AdminAuthController {
-  constructor(private readonly auth: AdminAuthService) {}
+  constructor(private readonly auth: AdminAuthService, private readonly team: TeamService) {}
+
+  @Post('invite/start') @HttpCode(200)
+  inviteStart(@Body() body: unknown, @Req() req: FastifyRequest) {
+    return this.team.startAccept(parse(InviteStartRequest, body).token, req.ip);
+  }
+
+  @Post('invite/accept') @HttpCode(200)
+  inviteAccept(@Body() body: unknown, @Req() req: FastifyRequest) {
+    const b = parse(InviteAcceptRequest, body);
+    return this.team.accept(b.token, b.password, b.code, req.ip, String(req.id));
+  }
 
   @Post('login') @HttpCode(200)
   login(@Body() body: unknown, @Req() req: FastifyRequest) {

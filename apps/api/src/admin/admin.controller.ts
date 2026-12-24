@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Req, StreamableFile, UseGuards } from '@nestjs/common';
 import {
-  BranchCreateRequest, BranchHoursRequest, CatalogImportRequest, CategoryUpdateRequest, CategoryUpsert, VariantCreateRequest, VariantUpdateRequest, CouponCreateRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, OperatorCreateRequest, OrderStatus,
+  BranchCreateRequest, BranchHoursRequest, CatalogImportRequest, CategoryUpdateRequest, CategoryUpsert, VariantCreateRequest, VariantUpdateRequest, CouponCreateRequest, DeviceMaintenanceRequest, EnrollmentCodeCreateRequest, MemberInviteRequest, MemberUpdateRequest, OperatorCreateRequest, OrderStatus,
   ModifierCreateRequest, ModifierGroupCreateRequest, MultibuyOfferCreateRequest, QuantityDiscountCreateRequest, PriceChangeCreateRequest, PriceSetRequest, PromotionCreateRequest, ProductCreateRequest, ProductUpdateRequest, StockAdjustRequest,
 } from '@adapter/contracts';
 import type { FastifyRequest } from 'fastify';
@@ -18,6 +18,7 @@ import { DevicesService } from '../devices/devices.service.js';
 import { ShiftService } from '../devices/shift.service.js';
 import { OrdersService } from '../orders/orders.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
+import { TeamService } from '../team/team.service.js';
 
 /**
  * Tenant administration. Every route requires an MFA-verified, tenant-bound session.
@@ -45,7 +46,27 @@ export class AdminController {
     private readonly coupons: CouponsService,
     private readonly imports: CatalogImportService,
     private readonly images: ProductImagesService,
+    private readonly team: TeamService,
   ) {}
+
+  // ---------- panel team (STAFF-001/004): owner only ----------
+  @Get('members') @Roles('OWNER')
+  listTeam(@Principal() p: TenantAdmin) { return this.team.list(p); }
+
+  @Patch('members/:id') @Roles('OWNER')
+  updateMember(@Principal() p: TenantAdmin, @Param('id') id: string, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.team.update(p, uuidParam(id), parse(MemberUpdateRequest, b), String(r.id));
+  }
+
+  @Post('member-invites') @Roles('OWNER')
+  inviteMember(@Principal() p: TenantAdmin, @Body() b: unknown, @Req() r: FastifyRequest) {
+    return this.team.invite(p, parse(MemberInviteRequest, b), String(r.id));
+  }
+
+  @Post('member-invites/:id/revoke') @HttpCode(200) @Roles('OWNER')
+  revokeInvite(@Principal() p: TenantAdmin, @Param('id') id: string, @Req() r: FastifyRequest) {
+    return this.team.revokeInvite(p, uuidParam(id), String(r.id));
+  }
 
   // ---------- coupons (KEND-002, PRICE-005, PRICE-009) ----------
   @Get('coupons') @Roles('OWNER', 'MANAGER', 'SUPERVISOR')

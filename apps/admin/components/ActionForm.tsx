@@ -2,7 +2,7 @@
 import { useActionState, useEffect, useRef, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
 
-export interface ActionResult { ok: boolean; message: string; secret?: string }
+export interface ActionResult { ok: boolean; message: string; secret?: string; link?: string }
 type Action = (prev: ActionResult | null, data: FormData) => Promise<ActionResult>;
 
 /**
@@ -40,6 +40,9 @@ export function ActionForm({ action, children, className = 'inline', confirm }: 
       {state && (
         <div className={`msg ${state.ok ? 'ok' : 'err'}`} role={state.ok ? 'status' : 'alert'}>
           {state.message}
+          {state.link && (
+            <input readOnly value={state.link} aria-label="Link" onFocus={e => e.currentTarget.select()} style={{ display: 'block', width: '100%', minWidth: 280, marginTop: 8 }} />
+          )}
           {state.secret && <div style={{ marginTop: 8 }}><span className="secret-box">{state.secret}</span></div>}
         </div>
       )}

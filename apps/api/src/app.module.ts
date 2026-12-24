@@ -5,6 +5,7 @@ import { AuditService } from './audit/audit.service.js';
 import { AdminAuthController } from './auth/admin-auth.controller.js';
 import { AdminAuthService } from './auth/admin-auth.service.js';
 import { AdminGuard, DeviceGuard } from './auth/guards.js';
+import { TeamService } from './team/team.service.js';
 import { CatalogSigner } from './catalog/catalog-signer.js';
 import { CatalogImportService } from './catalog/catalog-import.service.js';
 import { ProductImagesService } from './catalog/product-images.service.js';
@@ -34,7 +35,7 @@ export class AppModule {
         { provide: CONFIG, useValue: cfg },
         { provide: Db, useValue: db },
         { provide: PAYMENT_PROVIDER, useValue: provider },
-        RateLimiter, AuditService, CatalogSigner, AdminAuthService, AdminGuard, DeviceGuard,
+        RateLimiter, AuditService, CatalogSigner, AdminAuthService, TeamService, AdminGuard, DeviceGuard,
         DevicesService, ShiftService, CatalogService, CatalogImportService, ProductImagesService, CouponsService, OrdersService, SuspendedSalesService, PaymentsService, JobsService,
       ],
     };

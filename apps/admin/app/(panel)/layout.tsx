@@ -18,7 +18,7 @@ export default async function PanelLayout({ children }: { children: ReactNode })
       <a className="skip-link" href="#main-content">Pular para o conteúdo principal</a>
       <aside className="sidebar">
         <Brand subtitle={tenant?.tenantName ?? 'Painel'} />
-        <Nav />
+        <Nav role={s.role} />
         <div className="who">
           <b>{s.user.name}</b>
           {ROLE[s.role] ?? s.role}

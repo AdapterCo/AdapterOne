@@ -1,5 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { headers } from 'next/headers';
 import { unstable_rethrow } from 'next/navigation';
 import type { ActionResult } from '@/components/ActionForm';
 import { api, ApiError, apiPutJpeg, describe } from '@/lib/api';
@@ -349,6 +350,40 @@ export async function setDeviceMaintenance(_: ActionResult | null, d: FormData) 
     return r.openOrder
       ? 'Vendas novas bloqueadas. Há um pedido em andamento neste equipamento: espere terminar antes de desligá-lo.'
       : 'Equipamento em manutenção. Vendas novas estão bloqueadas.';
+  });
+}
+
+/** STAFF-001: the link is shown once. Next.js already checked that this Origin is the panel itself. */
+export async function inviteMember(_: ActionResult | null, d: FormData) {
+  return run('/team', async () => {
+    const origin = (await headers()).get('origin') ?? '';
+    try {
+      const r = await api('POST', '/v1/admin/member-invites', { name: s(d, 'name'), email: s(d, 'email'), role: s(d, 'role') });
+      return {
+        ok: true, link: `${origin}/convite#${r.token}`,
+        message: 'Convite criado. Envie este link só para a pessoa: vale 48 horas, uma única vez, e não será mostrado de novo.',
+      };
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'CONFLICT') return { ok: false, message: 'Este e-mail já tem conta. Se a pessoa está na lista acima, desbloqueie o acesso dela; senão, use outro e-mail.' };
+      throw e;
+    }
+  });
+}
+
+export async function revokeInvite(_: ActionResult | null, d: FormData) {
+  return run('/team', async () => {
+    await api('POST', `/v1/admin/member-invites/${encodeURIComponent(s(d, 'id'))}/revoke`);
+    return 'Convite cancelado.';
+  });
+}
+
+/** Role or access, whichever the form sends. */
+export async function updateMember(_: ActionResult | null, d: FormData) {
+  return run('/team', async () => {
+    const role = s(d, 'role'), status = s(d, 'status');
+    await api('PATCH', `/v1/admin/members/${encodeURIComponent(s(d, 'id'))}`, { ...(role ? { role } : {}), ...(status ? { status } : {}) });
+    if (role) return 'Perfil salvo. Já vale para a sessão aberta.';
+    return status === 'DISABLED' ? 'Acesso bloqueado e sessões encerradas.' : 'Acesso liberado.';
   });
 }
 

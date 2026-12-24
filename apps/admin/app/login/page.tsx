@@ -21,7 +21,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <Submit>Continuar</Submit>
         </ActionForm>
         <p className="muted" style={{ fontSize: 12.5, marginTop: 18 }}>
-          O acesso exige verificação em duas etapas (TOTP). Contas são criadas pela equipe da plataforma.
+          O acesso exige verificação em duas etapas (TOTP). Não tem conta? Peça um convite ao proprietário da empresa.
         </p>
       </div>
     </main>

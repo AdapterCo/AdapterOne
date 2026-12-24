@@ -229,7 +229,7 @@ export class AdminAuthService {
   private async memberships(c: Client) {
     const r = await c.query(
       `SELECT m.tenant_id, t.name, m.role FROM memberships m JOIN tenants t ON t.id = m.tenant_id
-       WHERE m.user_id = app_current_user() AND t.status = 'ACTIVE' ORDER BY t.name`);
+       WHERE m.user_id = app_current_user() AND m.status = 'ACTIVE' AND t.status = 'ACTIVE' ORDER BY t.name`);
     return r.rows.map(x => ({ tenantId: x.tenant_id as string, tenantName: x.name as string, role: x.role as MembershipRole }));
   }
 }

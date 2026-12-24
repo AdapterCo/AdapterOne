@@ -3,6 +3,7 @@ import { redirect, unstable_rethrow } from 'next/navigation';
 import QRCode from 'qrcode';
 import type { ActionResult } from '@/components/ActionForm';
 import { api, ApiError, describe } from '@/lib/api';
+import { ROLE } from '@/lib/format';
 import { clearChallenge, clearSession, getChallenge, getSessionToken, setChallenge, setSessionToken } from '@/lib/session';
 
 const str = (d: FormData, k: string) => String(d.get(k) ?? '').trim();
@@ -94,6 +95,41 @@ export async function mfaRotationAction(prev: MfaRotationState, d: FormData): Pr
     if (e instanceof ApiError && e.code === 'FORBIDDEN') return { step: 'start', error: 'Senha atual incorreta.' };
     if (e instanceof ApiError && e.code === 'INVALID_MFA_CODE') return { step: 'start', error: 'Código inválido ou já utilizado. Aguarde o próximo código do aplicativo atual.' };
     return { step: 'start', error: describe(e) };
+  }
+}
+
+export type InviteState =
+  | { step: 'start'; error?: string }
+  | { step: 'form'; tenantName: string; name: string; email: string; role: string; qr: string; secret: string; error?: string }
+  | { step: 'done' };
+
+/** STAFF-001: accepts a team invite. The key and its QR live only in the page state of the invited person. */
+export async function inviteAction(prev: InviteState, d: FormData): Promise<InviteState> {
+  const token = str(d, 'token');
+  const gone = 'Este convite não vale mais: já foi usado, cancelado ou venceu. Peça um novo ao proprietário.';
+  if (prev.step === 'form') {
+    const password = String(d.get('password') ?? '');
+    if (password.length < 12) return { ...prev, error: 'A senha precisa ter pelo menos 12 caracteres.' };
+    if (password !== String(d.get('confirm') ?? '')) return { ...prev, error: 'As duas senhas não são iguais.' };
+    try {
+      await api('POST', '/v1/admin/auth/invite/accept', { token, password, code: str(d, 'code') }, { anonymous: true });
+      return { step: 'done' };
+    } catch (e) {
+      unstable_rethrow(e);
+      if (e instanceof ApiError && e.code === 'NOT_FOUND') return { step: 'start', error: gone };
+      if (e instanceof ApiError && e.code === 'CONFLICT') return { step: 'start', error: 'Já existe uma conta com este e-mail. Fale com o proprietário.' };
+      if (e instanceof ApiError && e.code === 'INVALID_MFA_CODE') return { ...prev, error: 'Código inválido. Use o código atual do cadastro que você acabou de fazer.' };
+      if (e instanceof ApiError && /e-mail/.test(e.message)) return { ...prev, error: 'A senha não pode conter o seu e-mail.' };
+      return { ...prev, error: describe(e) };
+    }
+  }
+  try {
+    const r = await api('POST', '/v1/admin/auth/invite/start', { token }, { anonymous: true });
+    const qr = await QRCode.toDataURL(r.otpauthUri, { errorCorrectionLevel: 'M', margin: 2, width: 200 });
+    return { step: 'form', tenantName: r.tenantName, name: r.name, email: r.email, role: ROLE[r.role] ?? r.role, qr, secret: r.secret };
+  } catch (e) {
+    unstable_rethrow(e);
+    return { step: 'start', error: e instanceof ApiError && ['NOT_FOUND', 'VALIDATION_FAILED'].includes(e.code) ? gone : describe(e) };
   }
 }
 

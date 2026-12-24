@@ -106,6 +106,42 @@ export const AdminMfaRotationStart = z.object({
 export const AdminMfaRotationConfirmRequest = z.strictObject({ code: z.string().regex(/^\d{6}$/) });
 export const SelectTenantRequest = z.strictObject({ tenantId: Uuid });
 
+// ---------- panel team (STAFF-001/004) ----------
+/** Owners are created and recovered on the server only, never through the API. */
+export const InvitableRole = z.enum(['MANAGER', 'SUPERVISOR']);
+export const MemberInviteRequest = z.strictObject({
+  email: z.email().max(254),
+  name: z.string().trim().min(2).max(120),
+  role: InvitableRole,
+});
+/** The token is returned once; the panel turns it into a link that is valid for 48 hours and a single use. */
+export const MemberInviteCreated = z.object({ id: Uuid, token: z.string(), expiresAt: IsoDateTime });
+export const MemberUpdateRequest = z.strictObject({
+  role: InvitableRole.optional(),
+  status: z.enum(['ACTIVE', 'DISABLED']).optional(),
+}).refine(b => b.role !== undefined || b.status !== undefined, 'Nothing to change');
+export const Team = z.object({
+  members: z.array(z.object({
+    userId: Uuid, name: z.string(), email: z.string(), role: MembershipRole, status: z.enum(['ACTIVE', 'DISABLED']),
+    self: z.boolean(), createdAt: IsoDateTime, lastAccessAt: IsoDateTime.nullable(),
+  })),
+  invites: z.array(z.object({
+    id: Uuid, name: z.string(), email: z.string(), role: InvitableRole, expiresAt: IsoDateTime, expired: z.boolean(),
+  })),
+});
+const InviteToken = z.string().regex(/^[A-Za-z0-9_-]{32,128}$/);
+export const InviteStartRequest = z.strictObject({ token: InviteToken });
+/** The authenticator key is shown to the invited person only; each start replaces it. */
+export const InviteStart = z.object({
+  tenantName: z.string(), name: z.string(), email: z.string(), role: InvitableRole, expiresAt: IsoDateTime,
+  secret: z.string(), otpauthUri: z.string(),
+});
+export const InviteAcceptRequest = z.strictObject({
+  token: InviteToken,
+  password: z.string().min(12).max(128),
+  code: z.string().regex(/^\d{6}$/),
+});
+
 // ---------- tenancy ----------
 /** CAT-011: weekly window in the branch's local time, [startMinute, endMinute). 0 = Sunday. */
 export const AvailabilityWindow = z.strictObject({
@@ -657,6 +693,8 @@ export type PaymentStatus = z.infer<typeof PaymentStatus>;
 export type OrderStatus = z.infer<typeof OrderStatus>;
 export type DeviceMode = z.infer<typeof DeviceMode>;
 export type MembershipRole = z.infer<typeof MembershipRole>;
+export type MemberInviteRequest = z.infer<typeof MemberInviteRequest>;
+export type MemberUpdateRequest = z.infer<typeof MemberUpdateRequest>;
 export type SimulationScenario = z.infer<typeof SimulationScenario>;
 export type AuditEvent = z.infer<typeof AuditEvent>;
 export type ApiError = z.infer<typeof ApiError>;

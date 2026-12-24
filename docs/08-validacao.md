@@ -604,3 +604,18 @@ Nome de categoria repetido foi recusado; desativar e reativar Bebidas marcou e d
 
 **Não validado:** a exibição no app nesta entrega (o app não mudou e já mostrava "produto · variação") e a VPS. Os itens
 continuam `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Equipe do painel — STAFF-001 e parte do STAFF-004 (2026-12-24)
+
+**Implementado:** migration `0024_member_invites.sql`; `/v1/admin/members`, `/v1/admin/member-invites`, `/v1/admin/auth/invite/*`;
+página "Equipe" (só proprietário) e página pública `/convite`. Decisões na ADR 0028.
+
+**Testes executados:** API 119/119 (4 novos: permissões por perfil, convite usado/substituído/cancelado/vencido, empresa suspensa,
+aceite simultâneo, troca de perfil, bloqueio com sessões encerradas, isolamento entre empresas e recusa do banco a escritas diretas).
+Painel 2/2; fundação 11/11; contracts 6/6; payment-adapters 5/5; peripheral-adapters 4/4; simulador 3/3. Typecheck e build do painel
+sem erros. O terminal não mudou e não foi testado de novo.
+
+**E2E (painel local):** convite de gerente; código errado recusado sem apagar a senha digitada; conta criada; perfil trocado para
+supervisor; bloqueio e desbloqueio; login com a conta nova, sem o menu "Equipe" e com a página recusada.
+
+**Não validado:** leitura do QR por um celular de verdade e o link na VPS. Os itens continuam `PENDENTE_VALIDACAO_COMERCIAL`.

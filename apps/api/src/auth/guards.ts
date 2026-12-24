@@ -32,7 +32,7 @@ export class AdminGuard implements CanActivate {
       role = await this.db.tx({ tenantId: session.tenant_id, userId: session.user_id }, async c => {
         const r = await c.query(
           `SELECT m.role FROM memberships m JOIN users u ON u.id = m.user_id JOIN tenants t ON t.id = m.tenant_id
-           WHERE m.tenant_id = $1 AND m.user_id = $2 AND u.status = 'ACTIVE' AND t.status = 'ACTIVE'`,
+           WHERE m.tenant_id = $1 AND m.user_id = $2 AND m.status = 'ACTIVE' AND u.status = 'ACTIVE' AND t.status = 'ACTIVE'`,
           [session.tenant_id, session.user_id]);
         return (r.rows[0]?.role as MembershipRole | undefined) ?? null;
       });

@@ -14,14 +14,16 @@ const ITEMS = [
   ['/shifts', 'Turnos'],
   ['/operators', 'Operadores'],
   ['/branches', 'Lojas'],
+  ['/team', 'Equipe'],
   ['/audit', 'Auditoria'],
 ] as const;
 
-export function Nav() {
+/** Hiding "Equipe" is only convenience; the API is what refuses other roles. */
+export function Nav({ role }: { role: string }) {
   const path = usePathname();
   return (
     <nav className="nav" aria-label="Principal">
-      {ITEMS.map(([href, label]) => {
+      {ITEMS.filter(([href]) => href !== '/team' || role === 'OWNER').map(([href, label]) => {
         const active = href === '/' ? path === '/' : path.startsWith(href);
         return (
           <Link key={href} href={href} aria-current={active ? 'page' : undefined}>
