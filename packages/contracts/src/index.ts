@@ -489,6 +489,12 @@ export const QuoteRequest = z.strictObject({
   note: FreeText(200).optional(),
 });
 export const OrderCreateRequest = QuoteRequest;
+/** POS-008: a cart put aside at the counter. Never a price; the server computes everything again when it is sold. */
+export const SuspendSaleRequest = z.strictObject({ label: FreeText(40).optional(), sale: QuoteRequest });
+export const SuspendedSale = z.object({
+  id: Uuid, label: z.string().nullable(), summary: z.string(), units: z.int().min(1), operatorName: z.string(), createdAt: IsoDateTime,
+});
+export const ResumedSale = z.object({ id: Uuid, label: z.string().nullable(), sale: QuoteRequest });
 export const OrderItem = z.object({
   variantId: Uuid, sku: z.string(), name: z.string(), quantity: Quantity,
   unitPriceMinor: PositiveMoneyMinor, subtotalMinor: MoneyMinor, note: z.string().nullable(),
@@ -595,4 +601,5 @@ export type MembershipRole = z.infer<typeof MembershipRole>;
 export type SimulationScenario = z.infer<typeof SimulationScenario>;
 export type AuditEvent = z.infer<typeof AuditEvent>;
 export type ApiError = z.infer<typeof ApiError>;
+export type SuspendSaleRequest = z.infer<typeof SuspendSaleRequest>;
 export type ErrorCode = z.infer<typeof ErrorCode>;

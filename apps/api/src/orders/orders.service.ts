@@ -384,7 +384,7 @@ export class OrdersService {
   }
 
   /** Returns the open shift id for POS sales (null for kiosk); locks it FOR SHARE against a concurrent close. */
-  private async requireOpenShift(c: Client, p: DevicePrincipal, operatorId: string | null): Promise<string | null> {
+  async requireOpenShift(c: Client, p: DevicePrincipal, operatorId: string | null): Promise<string | null> {
     if (p.mode !== 'PDV') return null;
     const open = (await c.query(
       `SELECT id FROM operator_shifts

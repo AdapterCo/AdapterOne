@@ -12,6 +12,7 @@ import '../theme.dart';
 import 'checkout.dart';
 import 'order_dialogs.dart';
 import 'product_info_dialog.dart';
+import 'suspended_dialogs.dart';
 import 'widgets.dart';
 
 /// Sale screen shared by kiosk (self-service, touch-first, idle reset) and PDV (assisted, barcode entry).
@@ -219,6 +220,38 @@ class _SaleScreenState extends State<SaleScreen> {
     if (pdv) _barcodeFocus.requestFocus();
   }
 
+  /// POS-008: the cart only leaves the screen after the server confirmed it is stored.
+  Future<void> _suspend() async {
+    final ok = await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => SuspendSaleDialog(api: s.api, cart: cart));
+    if (!mounted) return;
+    if (ok == true) {
+      setState(() {
+        _resetSale();
+        _toast = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Venda suspensa.')));
+    }
+    _barcodeFocus.requestFocus();
+  }
+
+  Future<void> _resume() async {
+    final r = await showDialog<Map<String, dynamic>>(context: context, builder: (_) => SuspendedSalesDialog(api: s.api, canResume: cart.isEmpty));
+    if (r == null || !mounted) return;
+    try {
+      await s.refreshCatalog();
+    } catch (_) {
+      // The current catalog is still valid for display; the server decides at checkout.
+    }
+    if (!mounted || s.catalog == null) return;
+    late final int missing;
+    setState(() => missing = cart.restore(Map<String, dynamic>.from(r['sale'] as Map), s.catalog!));
+    final text = missing == 0
+        ? 'Venda recuperada. Confira os preços atuais.'
+        : 'Venda recuperada sem $missing ${missing == 1 ? 'unidade que não está mais disponível' : 'unidades que não estão mais disponíveis'}.';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), duration: Duration(seconds: missing == 0 ? 4 : 10)));
+    _barcodeFocus.requestFocus();
+  }
+
   Future<void> _changeShift({required bool open}) async {
     if (_shiftBusy) return;
     setState(() {
@@ -278,6 +311,8 @@ class _SaleScreenState extends State<SaleScreen> {
     );
   }
 
+  static final _headerButton = TextButton.styleFrom(foregroundColor: Brand.cream50, iconColor: Brand.cream50, disabledForegroundColor: Colors.white38, disabledIconColor: Colors.white38);
+
   Widget _header() {
     final cfg = s.config;
     return Container(
@@ -306,6 +341,15 @@ class _SaleScreenState extends State<SaleScreen> {
             TextButton.icon(onPressed: _shiftBusy ? null : () => _changeShift(open: true), icon: const Icon(Icons.play_arrow, color: Brand.cream50), label: const Text('Abrir turno', style: TextStyle(color: Brand.cream50)))
           else
             TextButton.icon(onPressed: _shiftBusy ? null : () => _changeShift(open: false), icon: const Icon(Icons.stop, color: Brand.cream50), label: const Text('Fechar turno', style: TextStyle(color: Brand.cream50))),
+          if (s.shift != null) ...[
+            TextButton.icon(
+              onPressed: cart.isEmpty || s.offline ? null : _suspend,
+              icon: const Icon(Icons.pause_circle_outline),
+              label: const Text('Suspender venda'),
+              style: _headerButton,
+            ),
+            TextButton.icon(onPressed: s.offline ? null : _resume, icon: const Icon(Icons.history), label: const Text('Vendas suspensas'), style: _headerButton),
+          ],
           IconButton(
             tooltip: 'Encerrar sessão do operador',
             onPressed: s.operatorSignOut,

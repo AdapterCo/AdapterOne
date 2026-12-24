@@ -500,3 +500,28 @@ Dockerfiles reproduzidas numa cópia limpa (API 39 MB, painel standalone 21 MB s
 Montagem de segredos, permissões, volume PostgreSQL 18, gateway, domínios, backup e restauração reais e consumo de
 memória dependem de `infra/scripts/verify.sh` e de um ensaio de restauração na VPS. Os itens continuam
 `PENDENTE_VALIDACAO_COMERCIAL`.
+
+## Suspender e recuperar venda no caixa — POS-008 (2026-12-23)
+
+**Implementado:** migration `0020_suspended_sales.sql`; `GET/POST /v1/device/suspended-sales`, `POST .../:id/resume` e
+`.../:id/discard` (só PDV, operador autenticado e turno aberto); janelas "Suspender venda" e "Vendas suspensas" no caixa.
+Decisões na ADR 0023.
+
+**Testes executados:** API 100/100 (3 novos: turno/operador/canal, repetição simultânea sem duplicar, preço do cliente
+recusado, item de outra empresa, estoque não reservado, dois caixas disputando a mesma venda, resposta perdida, preço
+recalculado, recusa com pedido aberto e com pagamento incerto, isolamento por empresa e loja, vencimento em 24 h).
+Fundação 11/11; contracts 6/6; payment-adapters 5/5; peripheral-adapters 4/4; simulador 3/3. Terminal: `flutter analyze`
+sem issues e `flutter test` 24/24 (2 novos).
+
+**E2E (app Windows, build debug, ambiente local, pagamento simulado):** ativação como caixa, operador, turno; venda de
+R$ 36,80 suspensa como "Mesa 4", listada, recuperada, cobrada pelo servidor em R$ 36,80 e aprovada com Pix simulado (pedido
+nº 4). Com itens no carrinho, "Recuperar" fica desativado. Descarte confirmado e fechamento do turno.
+
+**Defeito encontrado no E2E e corrigido:** "Sim, descartar" aparecia no lugar de "Descartar"; um duplo toque descartaria a
+venda. A correção é coberta por teste de widget; não foi refeita à mão no app Windows.
+
+**Ambiente:** o build Windows falhava nesta máquina por cache do CMake ainda apontando para `apps/totem` e pastas vazias em
+`.plugin_symlinks`. Eram arquivos gerados, fora do Git.
+
+**Não validado:** dois caixas físicos ao mesmo tempo (coberto só por teste automático), PDV em Android, build release e VPS.
+POS-008 continua `PENDENTE_VALIDACAO_COMERCIAL`.

@@ -37,6 +37,39 @@ String _payload({int price = 2290, int available = 3}) => jsonEncode({
     });
 
 void main() {
+  test('suspended sale: comes back with current prices; gone items, options and stock are counted, not hidden', () {
+    final j = jsonDecode(_payload()) as Map<String, dynamic>;
+    ((j['products'] as List).single as Map)['modifierGroups'] = [
+      {'id': 'g', 'name': 'Adicionais', 'minSelect': 0, 'maxSelect': 2, 'options': [{'id': 'm1', 'name': 'Bacon', 'priceMinor': 400}]},
+    ];
+    final c = Catalog.fromPayload(jsonEncode(j));
+    final v = c.products.single.variants.single;
+    final before = Cart()
+      ..add(v, 'Classic Burger', note: 'sem cebola', modifiers: c.products.single.modifierGroups.single.options)
+      ..add(v, 'Classic Burger')
+      ..fulfillment = Fulfillment.takeaway
+      ..orderNote = 'balcão'
+      ..couponCode = 'BEMVINDO10';
+    final sale = jsonDecode(jsonEncode(before.toRequest())) as Map<String, dynamic>;
+
+    final same = Cart();
+    expect(same.restore(sale, c), 0);
+    expect(same.toRequest(), before.toRequest());
+
+    ((j['products'] as List).single['variants'] as List).single['priceMinor'] = 1000;
+    ((j['products'] as List).single['variants'] as List).single['available'] = 1;
+    final now = Cart();
+    expect(now.restore(sale, Catalog.fromPayload(jsonEncode(j))), 1, reason: 'stock for one unit only');
+    expect(now.estimatedTotalMinor, 1400);
+
+    final gone = Cart();
+    expect(gone.restore(sale, Catalog.fromPayload(_payload())), 1, reason: 'the option no longer exists');
+    expect(gone.lines.single.modifiers, isEmpty);
+    sale['items'] = [{'variantId': 'x', 'quantity': 3}];
+    expect(gone.restore(sale, c), 3);
+    expect(gone.isEmpty, isTrue);
+  });
+
   test('photos: only bytes matching the signed hash are shown; disk is re-checked; failures do not stop the others; old files removed', () async {
     expect(Catalog.fromPayload(_payload()).products.single.image, isNull, reason: 'old catalog');
     expect(ProductImageRef.fromJson({'sha256': '../../x'}), isNull);

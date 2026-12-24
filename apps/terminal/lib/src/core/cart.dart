@@ -184,6 +184,33 @@ class Cart {
           },
       ];
 
+  /// POS-008: rebuilds the cart from a suspended sale (what [toRequest] produced) with the current catalog, so prices and
+  /// stock are today's. Returns how many units could not come back (item or option gone, or not enough stock).
+  int restore(Map<String, dynamic> sale, Catalog catalog) {
+    clear();
+    var missing = 0;
+    for (final i in (sale['items'] as List).cast<Map>()) {
+      final quantity = i['quantity'] as int;
+      final p = catalog.productOf(i['variantId'] as String);
+      final v = p?.variants.where((x) => x.id == i['variantId']).firstOrNull;
+      final options = [for (final g in p?.modifierGroups ?? const <ModifierGroup>[]) ...g.options];
+      final ids = [for (final id in (i['modifierIds'] as List?) ?? const []) id as String];
+      final mods = options.where((o) => ids.contains(o.id)).toList();
+      if (p == null || v == null || mods.length != ids.length) {
+        missing += quantity;
+        continue;
+      }
+      final name = p.variants.length > 1 ? '${p.name} · ${v.name}' : p.name;
+      for (var n = 0; n < quantity; n++) {
+        if (!add(v, name, note: i['note'] as String?, modifiers: mods)) missing++;
+      }
+    }
+    couponCode = sale['couponCode'] as String?;
+    fulfillment = Fulfillment.values.where((f) => f.api == sale['fulfillment']).firstOrNull;
+    orderNote = sale['note'] as String?;
+    return missing;
+  }
+
   /// Body for quote and order creation: item ids/quantities and, optionally, the coupon code.
   Map<String, Object> toRequest() => {
         'items': toRequestItems(),
