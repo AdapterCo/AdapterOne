@@ -153,8 +153,12 @@ class _SuspendedSalesDialogState extends State<SuspendedSalesDialog> {
         Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: _confirming == id
             ? [
                 const Text('Descartar esta venda?'),
-                // "Não" takes the place of "Descartar": a double tap must not discard.
-                TextButton(onPressed: () => setState(() => _confirming = null), child: const Text('Não')),
+                // "Não" (wide on purpose) takes the place of "Descartar": a double tap must not discard.
+                TextButton(
+                  onPressed: () => setState(() => _confirming = null),
+                  style: TextButton.styleFrom(minimumSize: const Size(120, 40)),
+                  child: const Text('Não'),
+                ),
                 TextButton(onPressed: _busy ? null : () => _close(id, 'discard'), child: const Text('Sim, descartar', style: TextStyle(color: Brand.danger))),
               ]
             : [

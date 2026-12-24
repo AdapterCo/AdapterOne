@@ -18,12 +18,19 @@ void main() {
       return http.Response(
           jsonEncode(posts.isEmpty ? [{'id': 's1', 'label': 'Mesa 4', 'summary': '1x Burger', 'units': 1, 'operatorName': 'Ana', 'createdAt': '2026-12-23T12:00:00.000Z'}] : []), 200);
     });
-    await tester.pumpWidget(MaterialApp(home: SuspendedSalesDialog(api: ApiClient(client: client, baseUrl: 'http://x'), canResume: false)));
+    // The test font is about twice as wide as the real one; at half scale the buttons sit where they do in the app.
+    await tester.pumpWidget(MaterialApp(
+      home: MediaQuery(
+        data: const MediaQueryData(size: Size(800, 600), textScaler: TextScaler.linear(0.5)),
+        child: SuspendedSalesDialog(api: ApiClient(client: client, baseUrl: 'http://x'), canResume: false),
+      ),
+    ));
     await tester.pumpAndSettle();
     expect(find.text('Mesa 4'), findsOneWidget);
     expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNull, reason: 'the current cart has items');
 
-    final at = tester.getCenter(find.text('Descartar'));
+    // Right edge of the button: the worst place for a double tap.
+    final at = tester.getRect(find.widgetWithText(TextButton, 'Descartar')).centerRight - const Offset(3, 0);
     await tester.tapAt(at);
     await tester.pumpAndSettle();
     expect(find.text('Sim, descartar'), findsOneWidget);
